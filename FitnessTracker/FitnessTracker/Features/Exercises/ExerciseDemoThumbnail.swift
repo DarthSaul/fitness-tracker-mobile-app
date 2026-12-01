@@ -54,6 +54,9 @@ struct ExerciseDemoThumbnail: View {
     private func loadPoster() async {
         posterURL = nil
         let info: ExerciseInfoDTO? = try? await apiClient.send(.getExerciseInfo(exerciseId: exerciseId))
+        // A swap restarts this task; don't let the superseded fetch overwrite
+        // the new exercise's poster.
+        guard !Task.isCancelled else { return }
         posterURL = info?.posterURL
     }
 }

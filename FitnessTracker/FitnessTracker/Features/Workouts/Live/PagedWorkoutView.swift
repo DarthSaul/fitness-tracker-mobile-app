@@ -265,7 +265,9 @@ private struct BlockCards<ExerciseContent: View>: View {
     private func repsSummary(_ exercise: ProgramExerciseDTO) -> [BlockBanner.RepsEntry] {
         exercise.sets.map { set in
             let completed = viewModel.completedSet(forExerciseSetId: set.id)
-            let reps = completed?.reps ?? set.reps
+            // A logged set shows what was logged — "—" if reps were left
+            // blank — never the prescription it replaced.
+            let reps = completed.map(\.reps) ?? set.reps
             return .init(text: reps.map(String.init) ?? "—", isLogged: completed != nil)
         }
     }
@@ -431,9 +433,10 @@ private struct BlockProgressDots: View {
 // MARK: - Helpers
 
 /// An exercise counts as done once the user marks it complete or every
-/// template set has been logged.
+/// template set has been logged. Shared with `ExerciseCard` so the open
+/// card's superset badge agrees with the collapsed cards and progress dots.
 @MainActor
-private func isExerciseDone(_ exercise: ProgramExerciseDTO, in viewModel: LiveWorkoutViewModel) -> Bool {
+func isExerciseDone(_ exercise: ProgramExerciseDTO, in viewModel: LiveWorkoutViewModel) -> Bool {
     if viewModel.isMarkedComplete(programExerciseId: exercise.id) { return true }
     return !exercise.sets.isEmpty
         && exercise.sets.allSatisfy { viewModel.completedSet(forExerciseSetId: $0.id) != nil }

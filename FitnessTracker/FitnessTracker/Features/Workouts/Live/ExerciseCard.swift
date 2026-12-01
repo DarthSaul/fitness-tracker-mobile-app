@@ -143,7 +143,10 @@ struct ExerciseCard: View {
     private var nameRow: some View {
         HStack(spacing: 6) {
             if let supersetLabel {
-                SupersetLabelBadge(label: supersetLabel)
+                SupersetLabelBadge(
+                    label: supersetLabel,
+                    isDone: isExerciseDone(exercise, in: viewModel)
+                )
             }
             Text(exercise.exercise.name)
                 .font(.headline)
