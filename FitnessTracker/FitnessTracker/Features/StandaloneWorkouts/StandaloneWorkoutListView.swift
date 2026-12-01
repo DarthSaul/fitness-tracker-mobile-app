@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Strength on the Go" browse screen: the standalone-workout catalog grouped
+/// "On Demand" browse screen: the standalone-workout catalog grouped
 /// by category. Pushed from the Home tab's card, so it lives inside Home's
 /// NavigationStack. Rows push the workout detail; the toolbar clock pushes the
 /// completed-session history.
@@ -25,7 +25,7 @@ struct StandaloneWorkoutListView: View {
 
     var body: some View {
         content
-            .navigationTitle("Strength on the Go")
+            .navigationTitle("On Demand")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -69,16 +69,20 @@ struct StandaloneWorkoutListView: View {
                 ContentUnavailableView(
                     "No workouts available",
                     systemImage: "figure.strengthtraining.functional",
-                    description: Text("Check back soon for on-the-go workouts.")
+                    description: Text("Check back soon for on-demand workouts.")
                 )
             }
         } else {
             List {
+                // A header, not a row: rows are masked to the section's
+                // rounded corners (even with a clear background), which
+                // shaved the first letter. Headers aren't clipped.
                 Section {
-                    Text("Quick 30–45 minute workouts you can do any time. They don't affect your program.")
+                } header: {
+                    Text("Workouts you can do any time. They don't affect your program.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
+                        .textCase(nil)
                         .listRowInsets(EdgeInsets())
                 }
 

@@ -46,7 +46,7 @@ struct ComposeViewModelTests {
         harness.client.stub(.createPost(CreatePostBody(body: nil)), response: SocialFactory.post("new", isMine: true))
         let viewModel = ComposeViewModel(
             context: harness.context,
-            workout: .init(share: .standalone(sessionId: "ss-1"), label: "Strength on the Go")
+            workout: .init(share: .standalone(sessionId: "ss-1"), label: "On Demand")
         )
         viewModel.caption = " Done \n"
 

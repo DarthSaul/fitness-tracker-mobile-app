@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A post's photos full screen, on black, each shown whole at its own
 /// shape (never cropped). Swipe between photos, pinch or double-tap to zoom,
@@ -75,51 +76,45 @@ struct PostPhotoViewer: View {
     }
 }
 
-/// One page of the viewer. At 1× a vertical drag moves the photo to close
-/// the viewer; zoomed in, a drag pans instead (and paging waits until the
-/// photo is back at 1×).
+/// One page of the viewer. Zoom and pan run on a native zooming
+/// `UIScrollView` (as in Photos), which tracks the finger 1:1, keeps the
+/// pinch anchored under the fingers, decelerates and rubber-bands at the
+/// edges. At 1× a vertical drag moves the photo to close the viewer; zoomed
+/// in, a drag pans instead (and paging waits until the photo is back at 1×).
 private struct ZoomablePhoto: View {
     let photo: PostPhotoDTO
     let isCurrent: Bool
     @Binding var dismissOffset: CGFloat
     let onDismiss: () -> Void
 
-    private static let maxScale: CGFloat = 4
-    private static let doubleTapScale: CGFloat = 2.5
     private static let dismissThreshold: CGFloat = 120
+    private static let dismissVelocity: CGFloat = 900
 
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var lastOffset: CGSize = .zero
     @State private var dragDown: CGFloat = 0
 
-    private var isZoomed: Bool { scale > 1.01 }
-
     var body: some View {
-        GeometryReader { proxy in
-            image
-                .scaleEffect(scale)
-                .offset(x: offset.width, y: offset.height + dragDown)
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { toggleZoom() }
-                .simultaneousGesture(magnify)
-                .gesture(pan(in: proxy.size), including: isZoomed ? .all : .subviews)
-                .simultaneousGesture(dismissDrag, including: isZoomed ? .subviews : .all)
-        }
-        .onChange(of: isCurrent) { _, current in
-            if !current { resetZoom(animated: false) }
-        }
-        // Zooming disables the dismiss drag, whose onEnded may then never
-        // fire — undo any pull-down already in progress.
-        .onChange(of: isZoomed) { _, zoomed in
-            guard zoomed, dragDown != 0 || dismissOffset != 0 else { return }
-            withAnimation(.spring(duration: 0.3)) {
-                dragDown = 0
-                dismissOffset = 0
+        ZoomScrollView(
+            aspectRatio: photo.aspectRatio,
+            isCurrent: isCurrent,
+            onDismissDrag: { translation in
+                dragDown = translation
+                dismissOffset = translation
+            },
+            onDismissEnd: { translation, velocity in
+                if abs(translation) > Self.dismissThreshold
+                    || abs(velocity) > Self.dismissVelocity {
+                    onDismiss()
+                } else {
+                    withAnimation(.spring(duration: 0.3)) {
+                        dragDown = 0
+                        dismissOffset = 0
+                    }
+                }
             }
+        ) {
+            image
         }
+        .offset(y: dragDown)
         .accessibilityElement()
         .accessibilityLabel("Photo")
         .accessibilityAddTraits(.isImage)
@@ -149,90 +144,196 @@ private struct ZoomablePhoto: View {
             .aspectRatio(photo.aspectRatio, contentMode: .fit)
             .overlay { content() }
     }
+}
 
-    // MARK: Gestures
+// MARK: - Zooming scroll view
 
-    private var magnify: some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                scale = min(max(lastScale * value.magnification, 1), Self.maxScale)
-            }
-            .onEnded { _ in
-                if scale <= 1.01 {
-                    resetZoom(animated: true)
-                } else {
-                    lastScale = scale
-                }
-            }
+/// Hosts SwiftUI `content` (laid out at the photo's aspect-fit size) inside
+/// a zooming `UIScrollView`. Double-tap zooms in on the tapped point or back
+/// out; a mostly-vertical one-finger drag at 1× reports dismiss progress.
+private struct ZoomScrollView<Content: View>: UIViewRepresentable {
+    let aspectRatio: CGFloat
+    let isCurrent: Bool
+    /// Vertical translation (points) of an in-progress dismiss drag.
+    let onDismissDrag: (CGFloat) -> Void
+    /// Final vertical translation and velocity (points/second); (0, 0) when
+    /// the drag was cancelled.
+    let onDismissEnd: (CGFloat, CGFloat) -> Void
+    @ViewBuilder let content: Content
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(host: UIHostingController(rootView: content))
     }
 
-    private func pan(in size: CGSize) -> some Gesture {
-        DragGesture()
-            .onChanged { value in
-                offset = clamped(CGSize(
-                    width: lastOffset.width + value.translation.width,
-                    height: lastOffset.height + value.translation.height
-                ), in: size)
-            }
-            .onEnded { _ in lastOffset = offset }
-    }
+    func makeUIView(context: Context) -> PhotoZoomScrollView {
+        let host = context.coordinator.host
+        host.view.backgroundColor = .clear
+        host.safeAreaRegions = []
+        let scrollView = PhotoZoomScrollView(contentView: host.view)
+        scrollView.aspectRatio = aspectRatio
 
-    /// Only acts on mostly-vertical drags, so horizontal swipes still page.
-    private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                guard !isZoomed else { return }
-                let t = value.translation
-                guard dragDown != 0 || abs(t.height) > abs(t.width) else { return }
-                dragDown = t.height
-                dismissOffset = t.height
-            }
-            .onEnded { value in
-                guard dragDown != 0 else { return }
-                if abs(value.translation.height) > Self.dismissThreshold
-                    || abs(value.predictedEndTranslation.height) > Self.dismissThreshold * 2.5 {
-                    onDismiss()
-                } else {
-                    withAnimation(.spring(duration: 0.3)) {
-                        dragDown = 0
-                        dismissOffset = 0
-                    }
-                }
-            }
-    }
-
-    private func toggleZoom() {
-        withAnimation(.spring(duration: 0.3)) {
-            if isZoomed {
-                resetZoom(animated: false)
-            } else {
-                scale = Self.doubleTapScale
-                lastScale = Self.doubleTapScale
-            }
-        }
-    }
-
-    private func resetZoom(animated: Bool) {
-        let reset = {
-            scale = 1
-            lastScale = 1
-            offset = .zero
-            lastOffset = .zero
-        }
-        if animated {
-            withAnimation(.spring(duration: 0.3), reset)
-        } else {
-            reset()
-        }
-    }
-
-    /// Keeps a zoomed photo from being panned past its edges.
-    private func clamped(_ proposed: CGSize, in size: CGSize) -> CGSize {
-        let maxX = size.width * (scale - 1) / 2
-        let maxY = size.height * (scale - 1) / 2
-        return CGSize(
-            width: min(max(proposed.width, -maxX), maxX),
-            height: min(max(proposed.height, -maxY), maxY)
+        let dismissPan = UIPanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleDismissPan(_:))
         )
+        dismissPan.maximumNumberOfTouches = 1
+        dismissPan.delegate = context.coordinator
+        scrollView.addGestureRecognizer(dismissPan)
+        scrollView.dismissPan = dismissPan
+        context.coordinator.scrollView = scrollView
+        return scrollView
+    }
+
+    func updateUIView(_ scrollView: PhotoZoomScrollView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.host.rootView = content
+        coordinator.onDismissDrag = onDismissDrag
+        coordinator.onDismissEnd = onDismissEnd
+        if scrollView.aspectRatio != aspectRatio {
+            scrollView.aspectRatio = aspectRatio
+        }
+        if !isCurrent, scrollView.zoomScale != scrollView.minimumZoomScale {
+            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: false)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let host: UIHostingController<Content>
+        weak var scrollView: PhotoZoomScrollView?
+        var onDismissDrag: (CGFloat) -> Void = { _ in }
+        var onDismissEnd: (CGFloat, CGFloat) -> Void = { _, _ in }
+
+        init(host: UIHostingController<Content>) {
+            self.host = host
+        }
+
+        @objc func handleDismissPan(_ pan: UIPanGestureRecognizer) {
+            // Window coordinates: the view itself moves with the drag, so
+            // measuring in its own space would feed back into the offset.
+            let translation = pan.translation(in: nil).y
+            switch pan.state {
+            case .changed:
+                onDismissDrag(translation)
+            case .ended:
+                onDismissEnd(translation, pan.velocity(in: nil).y)
+            case .cancelled, .failed:
+                onDismissEnd(0, 0)
+            default:
+                break
+            }
+        }
+
+        /// Only at 1× and only for mostly-vertical drags, so horizontal
+        /// swipes still page and zoomed drags pan.
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer,
+                  let scrollView, !scrollView.isZoomedIn else { return false }
+            let velocity = pan.velocity(in: nil)
+            return abs(velocity.y) > abs(velocity.x)
+        }
+
+        func gestureRecognizer(
+            _ gesture: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+}
+
+/// A `UIScrollView` that zooms one content view sized to the photo's
+/// aspect-fit rect, keeping it centered while it's smaller than the screen.
+private final class PhotoZoomScrollView: UIScrollView, UIScrollViewDelegate {
+    private static let maxScale: CGFloat = 4
+    private static let doubleTapScale: CGFloat = 2.5
+
+    let contentView: UIView
+    weak var dismissPan: UIPanGestureRecognizer?
+    var aspectRatio: CGFloat = 1 {
+        didSet {
+            laidOutSize = nil
+            setNeedsLayout()
+        }
+    }
+    /// The bounds size the content was last fitted to.
+    private var laidOutSize: CGSize?
+
+    var isZoomedIn: Bool { zoomScale > minimumZoomScale + 0.01 }
+
+    init(contentView: UIView) {
+        self.contentView = contentView
+        super.init(frame: .zero)
+        delegate = self
+        backgroundColor = .clear
+        minimumZoomScale = 1
+        maximumZoomScale = Self.maxScale
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        addSubview(contentView)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0, laidOutSize != bounds.size else { return }
+        laidOutSize = bounds.size
+        zoomScale = minimumZoomScale
+        let ratio = aspectRatio > 0 ? aspectRatio : 1
+        let fitted = bounds.width / bounds.height > ratio
+            ? CGSize(width: bounds.height * ratio, height: bounds.height)
+            : CGSize(width: bounds.width, height: bounds.width / ratio)
+        contentView.frame = CGRect(origin: .zero, size: fitted)
+        contentSize = fitted
+        centerContent()
+    }
+
+    /// Insets the content so it sits centered while smaller than the view.
+    private func centerContent() {
+        let size = contentView.frame.size
+        let horizontal = max(0, (bounds.width - size.width) / 2)
+        let vertical = max(0, (bounds.height - size.height) / 2)
+        contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+    }
+
+    @objc private func handleDoubleTap(_ tap: UITapGestureRecognizer) {
+        if isZoomedIn {
+            setZoomScale(minimumZoomScale, animated: true)
+            return
+        }
+        let point = tap.location(in: contentView)
+        let size = CGSize(
+            width: bounds.width / Self.doubleTapScale,
+            height: bounds.height / Self.doubleTapScale
+        )
+        zoom(
+            to: CGRect(
+                x: point.x - size.width / 2,
+                y: point.y - size.height / 2,
+                width: size.width,
+                height: size.height
+            ),
+            animated: true
+        )
+    }
+
+    // MARK: UIScrollViewDelegate
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { contentView }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
+
+    /// A second finger landing mid pull-down turns it into a pinch: cancel
+    /// the dismiss drag so the photo springs back into place.
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        guard let dismissPan, dismissPan.state == .began || dismissPan.state == .changed else { return }
+        dismissPan.isEnabled = false
+        dismissPan.isEnabled = true
     }
 }

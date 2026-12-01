@@ -14,7 +14,7 @@ struct StandaloneHistoryView: View {
 
     var body: some View {
         content
-            .navigationTitle("On the Go History")
+            .navigationTitle("On Demand History")
             .navigationBarTitleDisplayMode(.inline)
             .task { if viewModel.sessions.isEmpty { await viewModel.load() } }
             .refreshable { await viewModel.load() }
@@ -37,7 +37,7 @@ struct StandaloneHistoryView: View {
                 ContentUnavailableView(
                     "No workouts yet",
                     systemImage: "clock.arrow.circlepath",
-                    description: Text("Completed on-the-go workouts will show up here.")
+                    description: Text("Completed on-demand workouts will show up here.")
                 )
             }
         } else {

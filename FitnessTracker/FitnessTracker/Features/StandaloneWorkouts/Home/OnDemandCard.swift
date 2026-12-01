@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// Home-page entry card for standalone on-demand workouts. Pushes the
-/// "Strength on the Go" browse screen within the Home tab's NavigationStack.
+/// "On Demand" browse screen within the Home tab's NavigationStack.
 /// Chrome matches the other Home cards (rounded 14, secondary background,
 /// trailing accent pill) with the today-card's purple→pink gradient as the
 /// icon accent.
-struct StrengthOnTheGoCard: View {
+struct OnDemandCard: View {
     let standaloneRepository: StandaloneWorkoutRepository
     let workoutRepository: WorkoutRepository
     @Environment(SessionManager.self) private var sessionManager
@@ -33,10 +33,10 @@ struct StrengthOnTheGoCard: View {
                     )
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Strength on the Go")
+                    Text("On Demand")
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text("Quick 30–45 minute workouts, any time")
+                    Text("Browse the catalog")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

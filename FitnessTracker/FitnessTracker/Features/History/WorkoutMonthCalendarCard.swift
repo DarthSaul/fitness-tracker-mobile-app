@@ -62,11 +62,11 @@ struct WorkoutMonthCalendarCard: View {
             Text(day, format: .dateTime.day())
                 .font(.system(size: 13, weight: hasWorkout ? .semibold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(hasWorkout ? Color.white : Color.secondary)
+                .foregroundStyle(dayTextColor(hasWorkout: hasWorkout, isHighlighted: isHighlighted))
                 .frame(width: 30, height: 30)
                 .background {
                     if hasWorkout {
-                        Circle().fill(isHighlighted ? Color.blue : Color.blue.opacity(0.28))
+                        Circle().fill(isHighlighted ? Color.blue : Self.workoutDayFill)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -75,6 +75,25 @@ struct WorkoutMonthCalendarCard: View {
         .disabled(!hasWorkout)
         .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
         .accessibilityValue(hasWorkout ? "Workout completed" : "")
+    }
+
+    /// Pale blue tint behind an unselected workout day. White text only
+    /// reads on it in dark mode; light mode uses a deep blue instead.
+    private static let workoutDayFill = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.systemBlue.withAlphaComponent(0.28)
+            : UIColor.systemBlue.withAlphaComponent(0.16)
+    })
+
+    private static let workoutDayText = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? .white
+            : UIColor(red: 0, green: 0.30, blue: 0.70, alpha: 1)
+    })
+
+    private func dayTextColor(hasWorkout: Bool, isHighlighted: Bool) -> Color {
+        if isHighlighted { return .white }
+        return hasWorkout ? Self.workoutDayText : .secondary
     }
 
     private var summary: String {

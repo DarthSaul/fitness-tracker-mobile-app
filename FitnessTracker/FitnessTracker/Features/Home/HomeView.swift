@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Composes the home dashboard: calendar strip, date header, today/scheduled
-/// card, Strength on the Go (today and later only), the Following section,
+/// card, On Demand (today and later only), the Following section,
 /// and the five most recent workouts. Program progress and
 /// management live in the Program tab. The tab provides the NavigationStack —
 /// this view is content-only.
@@ -72,7 +72,7 @@ struct HomeView: View {
                 .padding(.horizontal)
 
                 if !viewModel.isSelectedDateInPast {
-                    StrengthOnTheGoCard(
+                    OnDemandCard(
                         standaloneRepository: standaloneRepository,
                         workoutRepository: workoutRepository
                     )

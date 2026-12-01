@@ -188,7 +188,8 @@ private struct StartNextCard: View {
                     } label: {
                         Image(systemName: "eye")
                             .font(.system(size: 20))
-                            .foregroundStyle(.white)
+                            // Black on the light grey in light mode, white in dark.
+                            .foregroundStyle(.primary)
                             .frame(width: 46, height: 46)
                             .background(Color(.systemGray4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }

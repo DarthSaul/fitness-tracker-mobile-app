@@ -366,7 +366,7 @@ struct StandaloneLiveWorkoutView: View {
         switch target {
         case .setLog(let t):
             setLogSheet(for: t)
-                .presentationDetents([.fraction(0.52), .large])
+                .presentationDetents([.fraction(0.47), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         case .trend(let t):
@@ -469,7 +469,7 @@ struct StandaloneLiveWorkoutView: View {
             templateSetIds: templateSetIds,
             excludingCompletedSetId: excludingCompletedSetId
         ) else { return nil }
-        return PreviousSetValues(weight: recent.weight)
+        return PreviousSetValues(reps: recent.reps, weight: recent.weight)
     }
 
     private func adHocSearchSheet() -> some View {
