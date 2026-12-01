@@ -101,8 +101,9 @@ struct ExerciseDemoSheet: View {
 /// Poster frame shown while the video buffers. Loads through an ephemeral
 /// (memory-only) session rather than `AsyncImage`, which routes through the
 /// disk-backed shared `URLCache` — the media license forbids caching to disk.
-/// `UIImage(data:)` decodes WebP natively on iOS 14+.
-private struct PosterImage: View {
+/// `UIImage(data:)` decodes WebP natively on iOS 14+. Also used by
+/// `ExerciseDemoThumbnail`.
+struct PosterImage: View {
     let url: URL?
 
     @State private var image: UIImage?

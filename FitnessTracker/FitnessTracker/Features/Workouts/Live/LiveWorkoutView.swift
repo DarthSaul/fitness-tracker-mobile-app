@@ -25,6 +25,10 @@ struct LiveWorkoutView: View {
     /// Set once the workout is completed: the cover then shows the
     /// post-workout share prompt instead of closing.
     @State private var completionSummary: WorkoutCompletionSummary?
+    /// List vs. "One at a time" — chosen in Workout Settings, persisted across workouts.
+    @AppStorage("liveWorkoutLayoutMode") private var layoutMode: WorkoutLayoutMode = .list
+    /// Current page of the paged layout — see `PagedWorkoutPages` for the indexing.
+    @State private var currentPage = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(SocialContext.self) private var socialContext
     @Environment(APIClient.self) private var apiClient
@@ -102,8 +106,41 @@ struct LiveWorkoutView: View {
                 systemImage: "dumbbell",
                 description: Text("Start a workout from the Home tab to begin tracking.")
             )
+        } else if layoutMode == .paged, let day = viewModel.day {
+            PagedWorkoutView(
+                viewModel: viewModel,
+                pages: PagedWorkoutPages(groups: day.exerciseGroups, warmUp: day.warmUp),
+                currentPage: $currentPage,
+                exerciseContent: { exercise, label in
+                    exerciseCard(
+                        for: exercise,
+                        restSeconds: nil,
+                        presentation: .paged,
+                        supersetLabel: label
+                    )
+                },
+                finishContent: { finishForm },
+                onShowDemo: { exercise in
+                    presentedSheet = .demo(DemoTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
+                }
+            )
         } else {
             workoutForm
+        }
+    }
+
+    /// Last page of the paged layout: everything below the exercise blocks in
+    /// the list layout, reusing the same sections.
+    private var finishForm: some View {
+        Form {
+            coreSection
+            adhocSection
+            actionsSection
+            completionSection
+
+            if let actionError = viewModel.actionError {
+                Section { Text(actionError).foregroundStyle(.red).font(.footnote) }
+            }
         }
     }
 
@@ -279,43 +316,56 @@ struct LiveWorkoutView: View {
             ForEach(day.exerciseGroups, id: \.id) { group in
                 Section {
                     ForEach(Array(group.exercises.enumerated()), id: \.element.id) { index, exercise in
-                        ExerciseCard(
-                            viewModel: viewModel,
-                            exercise: exercise,
-                            onTapTemplateSet: { templateSet in
-                                presentedSheet = .setLog(.template(
-                                    exerciseName: exercise.exercise.name,
-                                    programExerciseId: exercise.id,
-                                    templateSet: templateSet
-                                ))
-                            },
-                            onAddExtraSet: {
-                                presentedSheet = .setLog(.extra(
-                                    exerciseName: exercise.exercise.name,
-                                    programExerciseId: exercise.id,
-                                    nextSetNumber: exercise.sets.count + viewModel.extraSets(forProgramExerciseId: exercise.id).count + 1
-                                ))
-                            },
-                            onSwap: {
-                                presentedSheet = .swap(SwapTarget(programExerciseId: exercise.id, currentName: exercise.exercise.name))
-                            },
-                            onShowTrend: {
-                                presentedSheet = .trend(TrendTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
-                            },
-                            onShowNotes: {
-                                presentedSheet = .notes(NotesTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
-                            },
-                            onShowDemo: {
-                                presentedSheet = .demo(DemoTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
-                            },
-                            restSeconds: restSeconds(at: index, in: group)
-                        )
+                        exerciseCard(for: exercise, restSeconds: restSeconds(at: index, in: group))
                     }
                 } header: {
                     Text(group.type == .superset ? "Superset" : "Standard")
                 }
             }
         }
+    }
+
+    /// One exercise card wired to this view's sheets. Shared by the list and
+    /// paged layouts so both open the same Log Set drawer, swap, trend, etc.
+    private func exerciseCard(
+        for exercise: ProgramExerciseDTO,
+        restSeconds: Int?,
+        presentation: ExerciseCard.Presentation = .list,
+        supersetLabel: String? = nil
+    ) -> ExerciseCard {
+        ExerciseCard(
+            viewModel: viewModel,
+            exercise: exercise,
+            onTapTemplateSet: { templateSet in
+                presentedSheet = .setLog(.template(
+                    exerciseName: exercise.exercise.name,
+                    programExerciseId: exercise.id,
+                    templateSet: templateSet
+                ))
+            },
+            onAddExtraSet: {
+                presentedSheet = .setLog(.extra(
+                    exerciseName: exercise.exercise.name,
+                    programExerciseId: exercise.id,
+                    nextSetNumber: exercise.sets.count + viewModel.extraSets(forProgramExerciseId: exercise.id).count + 1
+                ))
+            },
+            onSwap: {
+                presentedSheet = .swap(SwapTarget(programExerciseId: exercise.id, currentName: exercise.exercise.name))
+            },
+            onShowTrend: {
+                presentedSheet = .trend(TrendTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
+            },
+            onShowNotes: {
+                presentedSheet = .notes(NotesTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
+            },
+            onShowDemo: {
+                presentedSheet = .demo(DemoTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
+            },
+            restSeconds: restSeconds,
+            presentation: presentation,
+            supersetLabel: supersetLabel
+        )
     }
 
     /// Rest to show on a given exercise's collapsed card. Standard groups show
