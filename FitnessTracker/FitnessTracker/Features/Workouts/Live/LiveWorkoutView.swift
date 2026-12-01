@@ -476,10 +476,10 @@ struct LiveWorkoutView: View {
     private func sheetContent(for target: PresentedSheet) -> some View {
         switch target {
         case .setLog(let t):
-            // Sized to show the header, both fields, and the "Copy previous set"
-            // button without scrolling (expandable to large).
+            // Sized to show the header, both fields, and the two "Copy
+            // Previous" buttons without scrolling (expandable to large).
             setLogSheet(for: t)
-                .presentationDetents([.fraction(0.52), .large])
+                .presentationDetents([.fraction(0.47), .large])
                 .presentationDragIndicator(.visible)
                 // Opaque grouped background so the live-workout content behind
                 // the drawer doesn't bleed through (the default is translucent).
@@ -591,7 +591,7 @@ struct LiveWorkoutView: View {
             templateSetIds: templateSetIds,
             excludingCompletedSetId: excludingCompletedSetId
         ) else { return nil }
-        return PreviousSetValues(weight: recent.weight)
+        return PreviousSetValues(reps: recent.reps, weight: recent.weight)
     }
 
     /// True when the specific programExercise has any logged sets — either a

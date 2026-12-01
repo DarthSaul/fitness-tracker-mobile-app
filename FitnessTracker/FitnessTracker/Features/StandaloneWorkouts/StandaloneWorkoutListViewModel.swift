@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import OSLog
 
-/// Drives the "Strength on the Go" browse screen: the standalone-workout
+/// Drives the "On Demand" browse screen: the standalone-workout
 /// catalog grouped by category, plus the user's in-progress standalone
 /// sessions so rows can badge "In progress" and offer resume.
 @Observable

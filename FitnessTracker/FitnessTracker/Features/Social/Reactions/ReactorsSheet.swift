@@ -66,8 +66,8 @@ struct ReactorsSheet: View {
             .font(.system(size: 14, weight: .semibold))
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .foregroundStyle(isSelected ? Color.black : Color.primary)
-            .background(isSelected ? Color.white : SocialStyle.embed, in: Capsule())
+            .foregroundStyle(isSelected ? Color(.systemBackground) : Color.primary)
+            .background(isSelected ? Color.primary : SocialStyle.embed, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

@@ -12,7 +12,7 @@ struct SetLogSheet: View {
     /// Existing log, if any. When non-nil, the sheet shows a Delete button.
     let existing: CompletedSetDTO?
     /// Values of the most recent set logged for this exercise, if any. When
-    /// non-nil, a "Copy previous set" button is shown that fills the form.
+    /// non-nil, the "Copy Previous" buttons can fill reps and weight.
     let previousSet: PreviousSetValues?
     /// Returns `true` on successful persistence, `false` on failure. The sheet
     /// only dismisses on `true` so the user can see and recover from errors
@@ -26,23 +26,10 @@ struct SetLogSheet: View {
     @State private var isSaving = false
     @State private var isDeleting = false
 
-    /// Enabled only when there's an earlier logged set whose weight we can copy.
-    /// False for the first set logged in the group → button shows disabled.
-    private var canCopyPreviousWeight: Bool {
-        previousSet?.weight != nil
-    }
-
-    /// Accent fill when the copy action is available, otherwise a neutral grey
-    /// that reads as "disabled" in both light (light grey) and dark (dark grey).
-    private var copyButtonBackground: Color {
-        canCopyPreviousWeight ? Color.accentColor : Color(uiColor: .systemGray5)
-    }
-
-    /// White label on the accent fill; a single subtle grey (icon == text) on
-    /// the disabled fill, distinct from the grey background in both modes.
-    private var copyButtonForeground: Color {
-        canCopyPreviousWeight ? Color.white : Color(uiColor: .systemGray)
-    }
+    /// Each copy button is enabled only when an earlier logged set has that
+    /// value. False for the first set logged in the group → buttons disabled.
+    private var canCopyPreviousReps: Bool { previousSet?.reps != nil }
+    private var canCopyPreviousWeight: Bool { previousSet?.weight != nil }
 
     init(
         exerciseName: String,
@@ -110,28 +97,19 @@ struct SetLogSheet: View {
                         }
                     }
 
-                    // Always shown; unavailable on the first set logged in the
-                    // group. Copies weight only — reps are usually prefilled
-                    // from the template. Colors are set explicitly (rather than
-                    // via the prominent style's automatic states) so the
-                    // disabled look reads clearly in both light and dark mode:
-                    //   enabled  → accent background, white label
-                    //   disabled → grey background, matching subtle-grey label
-                    Button {
-                        if let previousSet { applyPrevious(previousSet) }
-                    } label: {
-                        Label("Copy Previous Weight", systemImage: "doc.on.doc")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(copyButtonForeground)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(copyButtonBackground, in: RoundedRectangle(cornerRadius: 10))
-                            .contentShape(RoundedRectangle(cornerRadius: 10))
+                    // One copy button under each field, same column width and
+                    // height as the field above it. Always shown; each is
+                    // unavailable until an earlier set has that value.
+                    HStack(alignment: .top, spacing: 12) {
+                        CopyPreviousButton(isEnabled: canCopyPreviousReps) {
+                            if let reps = previousSet?.reps { repsText = String(reps) }
+                        }
+                        .accessibilityLabel("Copy previous reps")
+                        CopyPreviousButton(isEnabled: canCopyPreviousWeight) {
+                            if let weight = previousSet?.weight { weightText = Self.formatDouble(weight) }
+                        }
+                        .accessibilityLabel("Copy previous weight")
                     }
-                    .buttonStyle(.plain)
-                    // Non-tappable when there's nothing to copy, without the
-                    // opacity dimming `.disabled` would apply over our colors.
-                    .allowsHitTesting(canCopyPreviousWeight)
                     .padding(.top, 4)
                 }
 
@@ -199,13 +177,6 @@ struct SetLogSheet: View {
         repsText = String(max(0, base + delta))
     }
 
-    /// Copies the previous set's weight into the form, leaving reps untouched
-    /// (the template prefill is usually the right rep count). Weight round-trips
-    /// through the locale-aware formatter.
-    private func applyPrevious(_ prev: PreviousSetValues) {
-        weightText = prev.weight.map { Self.formatDouble($0) } ?? ""
-    }
-
     // MARK: - Helpers
 
     private func parseInt(_ s: String) -> Int? {
@@ -246,11 +217,47 @@ struct SetLogSheet: View {
 // MARK: - Previous-set values
 
 /// Snapshot of a previously logged set, used to prefill the form via the
-/// "Copy Previous Weight" button. Decoupled from `CompletedSetDTO` so the sheet
-/// stays agnostic about where the value came from. Only weight is carried —
-/// reps are intentionally left to the template prefill.
+/// two "Copy Previous" buttons (reps, weight). Decoupled from
+/// `CompletedSetDTO` so the sheet stays agnostic about where the values came
+/// from.
 struct PreviousSetValues: Equatable {
+    let reps: Int?
     let weight: Double?
+}
+
+// MARK: - Copy previous button
+
+/// "Copy Previous" under one input. Same height as `boxedField()` (body text,
+/// 10pt vertical padding, radius 8) so it reads as a twin of the field above.
+/// Colors are explicit rather than the prominent style's automatic states so
+/// the disabled look reads clearly in light and dark mode:
+///   enabled  → accent background, white label
+///   disabled → grey background, subtle-grey label
+private struct CopyPreviousButton: View {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Copy Previous")
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(isEnabled ? Color.white : Color(uiColor: .systemGray))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .background(
+                    isEnabled ? Color.accentColor : Color(uiColor: .systemGray5),
+                    in: RoundedRectangle(cornerRadius: 8)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        // Non-tappable when there's nothing to copy, without the opacity
+        // dimming `.disabled` would apply over these colors.
+        .allowsHitTesting(isEnabled)
+    }
 }
 
 // MARK: - Boxed text field

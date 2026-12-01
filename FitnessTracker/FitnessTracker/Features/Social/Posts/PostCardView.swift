@@ -163,7 +163,7 @@ struct WorkoutShareEmbed: View {
                 Text(workout.programName == nil ? "Completed a workout" : "Completed a workout from")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
-                Text(workout.programName ?? "Strength on the Go")
+                Text(workout.programName ?? "On Demand")
                     .font(.system(size: 17, weight: .semibold))
                     .lineLimit(2)
             }

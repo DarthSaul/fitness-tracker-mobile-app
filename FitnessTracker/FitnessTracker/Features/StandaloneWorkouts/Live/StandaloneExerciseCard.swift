@@ -226,8 +226,9 @@ private struct StandaloneSetGridRow: View {
     var body: some View {
         HStack(spacing: 0) {
             number.frame(maxWidth: .infinity)
-            weight.frame(maxWidth: .infinity)
+            // Reps before weight, matching the Log Set sheet's field order.
             reps.frame(maxWidth: .infinity)
+            weight.frame(maxWidth: .infinity)
             effort.frame(maxWidth: .infinity)
             trailing.frame(maxWidth: .infinity)
         }
