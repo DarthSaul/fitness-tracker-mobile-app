@@ -20,12 +20,27 @@ struct ExerciseCard: View {
     /// when it shouldn't render here (e.g. a non-final exercise of a superset,
     /// where rest is only taken after the whole round).
     let restSeconds: Int?
-    /// When true (paged/single-exercise view), the set grid is always visible
-    /// and the header drops its expand/collapse toggle and chevron. Defaults to
-    /// false so the stacked list view keeps its tap-to-expand behavior.
-    var alwaysExpanded: Bool = false
+    /// Which live-workout layout hosts the card. Defaults to `.list` so the
+    /// stacked view keeps its tap-to-expand behavior.
+    var presentation: Presentation = .list
+    /// Superset position ("E1", "E2", …) shown as a badge before the name in the
+    /// paged layout. Nil in the list layout, where the section header says
+    /// "Superset" instead.
+    var supersetLabel: String? = nil
+
+    enum Presentation {
+        /// Stacked list: collapsed by default, tap the header to expand; the
+        /// demo opens from an "i" next to the name.
+        case list
+        /// "One at a time" card: the set grid is always shown (no toggle or
+        /// chevron); a demo thumbnail spans the name + Swap rows; Trend and
+        /// Notes get their own row above an edge-to-edge, roomier grid.
+        case paged
+    }
 
     @State private var isExpanded: Bool = false
+
+    private var isPaged: Bool { presentation == .paged }
 
     private var isMarkedComplete: Bool {
         viewModel.isMarkedComplete(programExerciseId: exercise.id)
@@ -33,7 +48,7 @@ struct ExerciseCard: View {
 
     /// Sets show when the card is force-expanded (paged view) or the user has
     /// tapped to expand it (list view).
-    private var showSets: Bool { alwaysExpanded || isExpanded }
+    private var showSets: Bool { isPaged || isExpanded }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,13 +66,37 @@ struct ExerciseCard: View {
 
     // MARK: - Header (always visible)
 
+    @ViewBuilder
     private var header: some View {
+        if isPaged {
+            // Thumbnail spans both rows: [thumb] name / [thumb] Swap. Trend and
+            // Notes sit in their own row underneath, between this and the grid.
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    ExerciseDemoThumbnail(
+                        exerciseId: exercise.exercise.id,
+                        exerciseName: exercise.exercise.name,
+                        action: deferredDemo
+                    )
+                    titleAndChips
+                }
+                HStack(spacing: 8) {
+                    wideChip(label: "Trend", systemImage: "chart.line.uptrend.xyaxis", action: deferredTrend)
+                    wideChip(label: "Notes", systemImage: "note.text", action: deferredNotes)
+                }
+            }
+        } else {
+            titleAndChips
+        }
+    }
+
+    private var titleAndChips: some View {
         // Two stacked rows: a tappable toggle row (name + completion + chevron)
         // and a separate chips row outside the Button. Nesting the chips inside
         // the toggle Button caused tap-routing ambiguity — chip taps could
         // bubble up to the expand/collapse handler in some cases.
         VStack(alignment: .leading, spacing: 10) {
-            if alwaysExpanded {
+            if isPaged {
                 // Paged view: the grid is always shown, so the header is a
                 // static row with no toggle Button and no chevron.
                 HStack(spacing: 10) {
@@ -103,10 +142,18 @@ struct ExerciseCard: View {
 
     private var nameRow: some View {
         HStack(spacing: 6) {
+            if let supersetLabel {
+                SupersetLabelBadge(
+                    label: supersetLabel,
+                    isDone: isExerciseDone(exercise, in: viewModel)
+                )
+            }
             Text(exercise.exercise.name)
                 .font(.headline)
                 .lineLimit(1)
-            ExerciseDemoInfoButton(exerciseName: exercise.exercise.name, action: deferredDemo)
+            if !isPaged {
+                ExerciseDemoInfoButton(exerciseName: exercise.exercise.name, action: deferredDemo)
+            }
             if viewModel.isSwapped(programExerciseId: exercise.id) {
                 Text("Swapped")
                     .font(.caption2.weight(.semibold))
@@ -124,18 +171,27 @@ struct ExerciseCard: View {
             if let restSeconds, restSeconds > 0 {
                 restChip(seconds: restSeconds)
             }
-            // Trend chip — same idiom as the web's "📈 Trend" tag.
-            chip(label: "Trend", systemImage: "chart.line.uptrend.xyaxis", action: deferredTrend)
+            // Paged layout moves Trend and Notes to their own row (see `header`).
+            if !isPaged { trendChip }
             // Swap chip
             chip(
                 label: viewModel.isSwapped(programExerciseId: exercise.id) ? "Change swap" : "Swap",
                 systemImage: "arrow.triangle.2.circlepath",
                 action: deferredSwap
             )
-            // Notes chip — opens a per-exercise notes editor (lifetime notes
-            // for this exercise across all sessions, not per-set).
-            chip(label: "Notes", systemImage: "note.text", action: deferredNotes)
+            if !isPaged { notesChip }
         }
+    }
+
+    /// Same idiom as the web's "📈 Trend" tag.
+    private var trendChip: some View {
+        chip(label: "Trend", systemImage: "chart.line.uptrend.xyaxis", action: deferredTrend)
+    }
+
+    /// Opens a per-exercise notes editor (lifetime notes for this exercise
+    /// across all sessions, not per-set).
+    private var notesChip: some View {
+        chip(label: "Notes", systemImage: "note.text", action: deferredNotes)
     }
 
     private func chip(label: String, systemImage: String, action: @escaping () -> Void) -> some View {
@@ -149,6 +205,25 @@ struct ExerciseCard: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Color.secondary.opacity(0.18), in: Capsule())
+        }
+        .buttonStyle(.borderless)
+    }
+
+    /// Paged layout's Trend / Notes buttons: each takes an equal share of its
+    /// row, with corners matching `ExerciseDemoThumbnail` (10pt continuous)
+    /// instead of the capsule chips.
+    private func wideChip(label: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                Text(label)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.borderless)
     }
@@ -194,6 +269,10 @@ struct ExerciseCard: View {
             actionButtons
         }
         .padding(.vertical, 8)
+        // A little extra air between the paged layout's Trend / Notes row and
+        // the grid header.
+        .padding(.top, isPaged ? 4 : 0)
+        .environment(\.setGridStyle, isPaged ? .paged : .list)
     }
 
     private var gridHeader: some View {
@@ -301,17 +380,47 @@ private struct SetGridRow: View {
     let effort: AnyView
     let trailing: AnyView
 
+    @Environment(\.setGridStyle) private var style
+
     var body: some View {
         HStack(spacing: 0) {
-            number.frame(maxWidth: .infinity)
+            if style.edgeAligned {
+                // Narrow outer columns pinned to the card's edges: "#" flush
+                // left, the Done column flush right (its content centered so
+                // the check sits under the "DONE" label).
+                number.frame(width: 28, alignment: .leading)
+            } else {
+                number.frame(maxWidth: .infinity)
+            }
             // Reps before weight, matching the Log Set sheet's field order.
             reps.frame(maxWidth: .infinity)
             weight.frame(maxWidth: .infinity)
             effort.frame(maxWidth: .infinity)
-            trailing.frame(maxWidth: .infinity)
+            if style.edgeAligned {
+                trailing.frame(width: 40)
+            } else {
+                trailing.frame(maxWidth: .infinity)
+            }
         }
         .multilineTextAlignment(.center)
     }
+}
+
+/// Grid metrics that differ between the list and paged layouts. Set by
+/// `ExerciseCard` on its grid; read by the row views.
+struct SetGridStyle {
+    /// Pin the "#" and Done columns to the container edges instead of giving
+    /// every column an equal, centered share of the width.
+    var edgeAligned: Bool
+    /// Vertical padding above and below each set row.
+    var rowVerticalPadding: CGFloat
+
+    static let list = SetGridStyle(edgeAligned: false, rowVerticalPadding: 6)
+    static let paged = SetGridStyle(edgeAligned: true, rowVerticalPadding: 11)
+}
+
+extension EnvironmentValues {
+    @Entry var setGridStyle: SetGridStyle = .list
 }
 
 private struct SetRow: View {
@@ -319,6 +428,8 @@ private struct SetRow: View {
     let template: ExerciseSetDTO
     let completed: CompletedSetDTO?
     let onTap: () -> Void
+
+    @Environment(\.setGridStyle) private var style
 
     var body: some View {
         Button(action: onTap) {
@@ -333,7 +444,7 @@ private struct SetRow: View {
                 effort: AnyView(effortCell),
                 trailing: AnyView(trailingCell)
             )
-            .padding(.vertical, 6)
+            .padding(.vertical, style.rowVerticalPadding)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -415,6 +526,8 @@ private struct ExtraSetRow: View {
     let completed: CompletedSetDTO
     let onDelete: () -> Void
 
+    @Environment(\.setGridStyle) private var style
+
     var body: some View {
         SetGridRow(
             number: AnyView(
@@ -445,7 +558,7 @@ private struct ExtraSetRow: View {
                 .buttonStyle(.borderless)
             )
         )
-        .padding(.vertical, 6)
+        .padding(.vertical, style.rowVerticalPadding)
     }
 }
 

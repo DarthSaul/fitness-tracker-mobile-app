@@ -101,28 +101,49 @@ struct ExerciseDemoSheet: View {
 /// Poster frame shown while the video buffers. Loads through an ephemeral
 /// (memory-only) session rather than `AsyncImage`, which routes through the
 /// disk-backed shared `URLCache` — the media license forbids caching to disk.
-/// `UIImage(data:)` decodes WebP natively on iOS 14+.
-private struct PosterImage: View {
+/// `UIImage(data:)` decodes WebP natively on iOS 14+. Also used by
+/// `ExerciseDemoThumbnail`.
+struct PosterImage: View {
     let url: URL?
 
-    @State private var image: UIImage?
+    private enum LoadState {
+        case loading
+        case loaded(UIImage)
+        /// No URL, download failed, or the bytes didn't decode. Renders clear
+        /// so whatever the host draws underneath (the sheet's backdrop, the
+        /// thumbnail's placeholder glyph) shows instead of an endless spinner.
+        case failed
+    }
+
+    @State private var state: LoadState = .loading
 
     var body: some View {
         Group {
-            if let image {
+            switch state {
+            case .loaded(let image):
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
-            } else {
+            case .loading:
                 Color(uiColor: .secondarySystemBackground)
                     .overlay { ProgressView() }
+            case .failed:
+                Color.clear
             }
         }
         .task(id: url) {
-            guard let url else { return }
+            state = .loading
+            guard let url else {
+                state = .failed
+                return
+            }
             let session = URLSession(configuration: .ephemeral)
-            if let (data, _) = try? await session.data(from: url) {
-                image = UIImage(data: data)
+            let data = try? await session.data(from: url).0
+            guard !Task.isCancelled else { return }
+            if let data, let image = UIImage(data: data) {
+                state = .loaded(image)
+            } else {
+                state = .failed
             }
         }
     }
