@@ -46,16 +46,25 @@ nonisolated struct PostPhotoDTO: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// A shared workout, as text only (ADR 001). `programName` is nil for a
-/// standalone workout.
+/// A shared workout, as text only (ADR 001). A program share carries only
+/// `programName`; a curated standalone share only `collectionName`. A custom
+/// workout's share carries neither: its own name is never shared.
 nonisolated struct SharedWorkoutDTO: Codable, Sendable, Hashable {
     let programName: String?
+    var collectionName: String? = nil
 
-    /// "<name> completed a workout from <programName>", or "<name> completed a
-    /// workout" for a standalone one.
+    /// The program or collection the workout came from, if one is named.
+    var sourceName: String? {
+        if let programName, !programName.isEmpty { return programName }
+        if let collectionName, !collectionName.isEmpty { return collectionName }
+        return nil
+    }
+
+    /// "<name> completed a workout from <source>", or "<name> completed a
+    /// workout" when nothing is named (custom or pre-collection shares).
     func line(authorName: String) -> String {
-        if let programName, !programName.isEmpty {
-            return "\(authorName) completed a workout from \(programName)"
+        if let sourceName {
+            return "\(authorName) completed a workout from \(sourceName)"
         }
         return "\(authorName) completed a workout"
     }

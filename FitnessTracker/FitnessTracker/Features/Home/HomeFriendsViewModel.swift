@@ -62,8 +62,8 @@ final class HomeFriendsViewModel {
 nonisolated enum HomeFriendSummary {
     static func text(for post: PostDTO) -> String {
         if let workout = post.workout {
-            if let program = workout.programName, !program.isEmpty {
-                return "finished a workout from \(program)"
+            if let source = workout.sourceName {
+                return "finished a workout from \(source)"
             }
             return "finished a workout"
         }
