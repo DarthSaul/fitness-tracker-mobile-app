@@ -36,10 +36,6 @@ struct StartWorkoutCard: View {
                     .foregroundStyle(.primary)
 
                 Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.amberAccent)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

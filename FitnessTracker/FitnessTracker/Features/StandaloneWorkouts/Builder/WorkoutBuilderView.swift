@@ -128,6 +128,9 @@ struct WorkoutBuilderView: View {
                         .font(.subheadline)
                 }
                 .disabled(exercise.sets.count >= WorkoutDraft.Limits.setsPerExerciseMax)
+                // A Label row's separator starts at its title, past the icon;
+                // pin it to the row's leading edge like the other rows.
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             }
             Button {
                 pickTarget = .group(group.id)
@@ -137,6 +140,7 @@ struct WorkoutBuilderView: View {
                     .foregroundStyle(Color.amberAccent)
             }
             .disabled(!viewModel.draft.canAddExercise(toGroup: group.id))
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         } header: {
             HStack {
                 Text(group.type == .superset ? "Superset" : "Exercise \(index + 1)")
@@ -206,7 +210,7 @@ struct WorkoutBuilderView: View {
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .leading)
-            DraftNumberField(placeholder: "Reps", unit: "reps", value: Binding(
+            DraftNumberField(unit: "reps", value: Binding(
                 get: { set.reps.map(Double.init) },
                 set: { newValue in
                     updateSet(set.id, exerciseId: exerciseId, groupId: groupId) {
@@ -216,7 +220,7 @@ struct WorkoutBuilderView: View {
                     }
                 }
             ), allowsDecimal: false)
-            DraftNumberField(placeholder: "Weight", unit: "lb", value: Binding(
+            DraftNumberField(unit: "lb", value: Binding(
                 get: { set.weight },
                 set: { newValue in
                     updateSet(set.id, exerciseId: exerciseId, groupId: groupId) { $0.weight = newValue }
@@ -258,15 +262,13 @@ struct WorkoutBuilderView: View {
 /// A boxed numeric input that keeps its own text while typing (so "12." isn't
 /// reformatted mid-entry) and publishes the parsed value. Empty → nil.
 private struct DraftNumberField: View {
-    let placeholder: String
     let unit: String
     @Binding var value: Double?
     let allowsDecimal: Bool
 
     @State private var text: String
 
-    init(placeholder: String, unit: String, value: Binding<Double?>, allowsDecimal: Bool) {
-        self.placeholder = placeholder
+    init(unit: String, value: Binding<Double?>, allowsDecimal: Bool) {
         self.unit = unit
         self._value = value
         self.allowsDecimal = allowsDecimal
@@ -275,7 +277,8 @@ private struct DraftNumberField: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            TextField(placeholder, text: $text)
+            TextField("", text: $text)
+                .accessibilityLabel(unit)
                 .keyboardType(allowsDecimal ? .decimalPad : .numberPad)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()

@@ -40,10 +40,16 @@ struct MyWorkoutsView: View {
                 Button {
                     isCreating = true
                 } label: {
-                    Label("Create a workout", systemImage: "plus")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                    // Not a Label: inside a List, Label adopts the row layout
+                    // (fixed icon column, leading text), which pushed the
+                    // title off-centre.
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                        Text("Create a workout")
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
                 .listRowInsets(EdgeInsets())

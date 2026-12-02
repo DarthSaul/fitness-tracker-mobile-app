@@ -259,12 +259,19 @@ private struct NoProgramCard: View {
 
 // MARK: - Shared chrome
 
-/// Card with the brand-gradient accent bar down its leading edge.
-private struct HomeCardChrome<Content: View>: View {
+/// Card with the brand-gradient accent bar down its leading edge. Shared by
+/// the today and scheduled (future-date) Home cards so they read as one card.
+///
+/// An optional `footer` (e.g. a full-width button) is pinned to the bottom
+/// edge, so when `minHeight` makes the card taller than its content the
+/// button still sits at the bottom. A hidden copy of the footer reserves its
+/// space in the flow, keeping short content from sliding under it.
+struct HomeCardChrome<Content: View, Footer: View>: View {
     /// The Next Up card sizes to its content; the other states keep a
     /// minimum height so the card doesn't jump between them.
     var minHeight: CGFloat? = 180
     @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
 
     var body: some View {
         HStack(spacing: 0) {
@@ -275,27 +282,44 @@ private struct HomeCardChrome<Content: View>: View {
             )
             .frame(width: 5)
 
-            content()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+                footer().hidden().accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+            .overlay(alignment: .bottom) {
+                footer()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+            }
         }
         .background(Color(uiColor: .secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
-/// Solid green 46pt button face with black bold text: Start / Resume workout.
-private struct PrimaryWorkoutButtonLabel: View {
+extension HomeCardChrome where Footer == EmptyView {
+    init(minHeight: CGFloat? = 180, @ViewBuilder content: @escaping () -> Content) {
+        self.init(minHeight: minHeight, content: content, footer: { EmptyView() })
+    }
+}
+
+/// Solid 46pt button face with bold text: Start / Resume workout (green with
+/// black text), and the scheduled card's actions (blue with white text).
+struct PrimaryWorkoutButtonLabel: View {
     let title: String
+    var background: Color = .green
+    var foreground: Color = .black
 
     var body: some View {
         Text(title)
             .font(.system(size: 17, weight: .bold))
-            .foregroundStyle(.black)
+            .foregroundStyle(foreground)
             .frame(maxWidth: .infinity)
             .frame(height: 46)
-            .background(Color.green, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
