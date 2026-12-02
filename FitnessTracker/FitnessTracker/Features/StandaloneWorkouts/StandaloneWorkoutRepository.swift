@@ -23,6 +23,35 @@ final class StandaloneWorkoutRepository {
         try await apiClient.send(.getStandaloneWorkout(id: id))
     }
 
+    // MARK: - Custom workouts ("My Workouts")
+
+    /// GET /api/standalone-workouts/mine — the caller's unarchived custom
+    /// workouts, most recently changed first.
+    func fetchMyWorkouts() async throws -> [StandaloneWorkoutSummaryDTO] {
+        try await apiClient.send(.getMyStandaloneWorkouts)
+    }
+
+    /// POST /api/standalone-workouts. 409 when the caller already has 100.
+    func createWorkout(_ body: CustomWorkoutBody) async throws -> StandaloneWorkoutDetailDTO {
+        try await apiClient.send(.createStandaloneWorkout(body))
+    }
+
+    /// PUT /api/standalone-workouts/:id. **Always use the returned id**: a
+    /// workout with logged sessions is archived and replaced by a new one.
+    /// 409 while a session for it is in progress.
+    func replaceWorkout(id: String, _ body: CustomWorkoutBody) async throws -> StandaloneWorkoutDetailDTO {
+        try await apiClient.send(.replaceStandaloneWorkout(id: id, body: body))
+    }
+
+    /// DELETE /api/standalone-workouts/:id. Returns `true` when the workout
+    /// was archived (it had history) rather than deleted. 409 while a session
+    /// for it is in progress.
+    @discardableResult
+    func deleteWorkout(id: String) async throws -> Bool {
+        let response: DeleteStandaloneWorkoutResponseDTO = try await apiClient.send(.deleteStandaloneWorkout(id: id))
+        return response.archived
+    }
+
     // MARK: - Sessions
 
     /// POST /api/standalone-workout-sessions. Throws `.httpError(409, ...)`
