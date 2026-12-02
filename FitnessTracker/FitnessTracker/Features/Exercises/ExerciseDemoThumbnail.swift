@@ -26,13 +26,15 @@ struct ExerciseDemoThumbnail: View {
         Button(action: action) {
             ZStack {
                 Color(uiColor: .tertiarySystemFill)
+                // Neutral placeholder, always drawn underneath: the poster
+                // covers it once loaded, and a failed poster renders clear so
+                // it shows through (the button stays tappable either way).
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .font(.title3)
+                    .foregroundStyle(.tertiary)
                 if let posterURL {
                     PosterImage(url: posterURL)
                         .scaledToFill()
-                } else {
-                    Image(systemName: "figure.strengthtraining.traditional")
-                        .font(.title3)
-                        .foregroundStyle(.tertiary)
                 }
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: size * 0.4))

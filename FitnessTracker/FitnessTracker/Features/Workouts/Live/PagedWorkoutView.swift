@@ -50,11 +50,51 @@ struct PagedWorkoutView<ExerciseContent: View, FinishContent: View>: View {
             // bottom bar's divider — outside the TabView so it stays put while
             // pages swipe. Pages pad their content by `dotsRowHeight` so the
             // last card can always scroll clear of it.
-            .overlay(alignment: .bottom) { dotsRow }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    actionErrorBanner
+                    dotsRow
+                }
+            }
             .background(Color(uiColor: .systemGroupedBackground))
             .onChange(of: pages.pageCount) { _, count in
                 currentPage = min(currentPage, count - 1)
             }
+    }
+
+    /// Surfaces `viewModel.actionError` (e.g. a failed extra-set delete) on the
+    /// warm-up and block pages. The finish page already shows it inline in its
+    /// form, so the banner stays out of the way there.
+    @ViewBuilder
+    private var actionErrorBanner: some View {
+        if let message = viewModel.actionError, currentPage != pages.finishPage {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(message)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    viewModel.actionError = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .padding(4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Dismiss error")
+            }
+            .font(.footnote)
+            .foregroundStyle(.red)
+            .padding(12)
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 
     /// Dots on a blurred (material) strip, so cards scrolling underneath
