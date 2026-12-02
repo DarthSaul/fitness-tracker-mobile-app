@@ -38,8 +38,10 @@ nonisolated struct StandaloneSessionListItemDTO: Codable, Sendable, Equatable, I
 
     nonisolated struct WorkoutRef: Codable, Sendable, Equatable {
         let id: String
-        let category: String
-        let order: Int
+        /// Null for custom (`origin: USER`) workouts.
+        let category: String?
+        /// Null for custom (`origin: USER`) workouts.
+        let order: Int?
         let name: String?
 
         var displayName: String {

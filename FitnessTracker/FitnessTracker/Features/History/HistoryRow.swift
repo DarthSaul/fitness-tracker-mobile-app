@@ -44,7 +44,9 @@ struct HistoryRow: View {
         case .standalone(let session):
             let workout = session.standaloneWorkout
             if let name = workout.name, !name.isEmpty {
-                return "\(name) · \(workout.category)"
+                // Custom workouts have no category: just the name.
+                guard let category = workout.category else { return name }
+                return "\(name) · \(category)"
             }
             return workout.displayName
         }
