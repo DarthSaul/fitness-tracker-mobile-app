@@ -407,14 +407,7 @@ struct SupersetLabelBadge: View {
     let label: String
     var isDone: Bool = false
 
-    /// Gold/amber, a touch deeper in light mode so it holds contrast on white.
-    private static let amber = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1.0, green: 0.76, blue: 0.28, alpha: 1)
-            : UIColor(red: 0.78, green: 0.53, blue: 0.0, alpha: 1)
-    })
-
-    private var tint: Color { isDone ? .green : Self.amber }
+    private var tint: Color { isDone ? .green : .amberAccent }
 
     var body: some View {
         Text(label)

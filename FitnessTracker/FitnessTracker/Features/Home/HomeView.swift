@@ -39,6 +39,14 @@ struct HomeView: View {
                     completedDateKeys: viewModel.completedDateKeys
                 )
 
+                // Shown on every date: it means "start now", and hiding it
+                // here at the top would shift the whole page while scrubbing.
+                StartWorkoutCard(
+                    standaloneRepository: standaloneRepository,
+                    workoutRepository: workoutRepository
+                )
+                .padding(.horizontal)
+
                 Text(formattedSelectedDate)
                     .font(.title3.weight(.semibold))
                     .padding(.horizontal)

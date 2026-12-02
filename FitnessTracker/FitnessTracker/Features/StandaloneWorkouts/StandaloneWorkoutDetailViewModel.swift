@@ -30,12 +30,16 @@ final class StandaloneWorkoutDetailViewModel {
     }
 
     // MARK: - State
-    let workoutId: String
+    /// Mutable because editing a custom workout that has history replaces it
+    /// with a new id (`applyEdited`).
+    private(set) var workoutId: String
     var workout: StandaloneWorkoutDetailDTO?
     var isLoading = false
     var loadError: Error?
     var isStarting = false
     var actionError: String?
+    /// A failed delete of a custom workout, shown as an error alert.
+    var deleteError: String?
     /// In-progress session for THIS workout → the CTA flips to "Resume workout".
     private(set) var activeSessionForThisWorkout: StandaloneSessionListItemDTO?
     /// Non-nil when a start attempt was blocked by another in-progress workout.
@@ -95,6 +99,39 @@ final class StandaloneWorkoutDetailViewModel {
         } catch {
             Logger.data.error("StandaloneWorkoutDetail refreshActiveSession failed: \(error)")
         }
+    }
+
+    // MARK: - Custom workouts (edit / delete)
+
+    /// Edit and Delete are offered only on the caller's own workouts.
+    var isCustom: Bool { workout?.isCustom ?? false }
+
+    /// Builder pre-filled with the loaded workout, for the Edit sheet.
+    func makeBuilderViewModel() -> WorkoutBuilderViewModel {
+        WorkoutBuilderViewModel(editing: workout, repository: repository, sessionManager: sessionManager)
+    }
+
+    /// Adopts the PUT response. Its id may differ from the one sent (the old
+    /// version was archived because it had history), so follow it.
+    func applyEdited(_ edited: StandaloneWorkoutDetailDTO) async {
+        workout = edited
+        workoutId = edited.id
+        await refreshActiveSession()
+    }
+
+    /// Deletes (or archives, if it has history) this custom workout. Returns
+    /// true on success so the view can pop; sets `deleteError` otherwise.
+    func delete() async -> Bool {
+        do {
+            try await repository.deleteWorkout(id: workoutId)
+            return true
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+        } catch {
+            Logger.data.error("StandaloneWorkoutDetailViewModel.delete failed: \(error)")
+            deleteError = MyWorkoutsViewModel.deleteErrorMessage(for: error)
+        }
+        return false
     }
 
     // MARK: - Start / resume
