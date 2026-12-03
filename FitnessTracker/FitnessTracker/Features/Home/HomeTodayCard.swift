@@ -130,7 +130,7 @@ private struct StartNextCard: View {
         // both real interactive controls inside a non-tappable container so
         // they don't collide with each other or with NavigationLink/Sheet
         // semantics around the card.
-        HomeCardChrome(minHeight: nil) {
+        HomeCardChrome(minHeight: nil, accent: AccentGradient.green) {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
@@ -259,8 +259,9 @@ private struct NoProgramCard: View {
 
 // MARK: - Shared chrome
 
-/// Card with the brand-gradient accent bar down its leading edge. Shared by
-/// the today and scheduled (future-date) Home cards so they read as one card.
+/// Card with a gradient accent bar down its leading edge (`accent`: brand by
+/// default, green on Next Up). Shared by the today and scheduled
+/// (future-date) Home cards so they read as one card.
 ///
 /// An optional `footer` (e.g. a full-width button) is pinned to the bottom
 /// edge, so when `minHeight` makes the card taller than its content the
@@ -270,39 +271,34 @@ struct HomeCardChrome<Content: View, Footer: View>: View {
     /// The Next Up card sizes to its content; the other states keep a
     /// minimum height so the card doesn't jump between them.
     var minHeight: CGFloat? = 180
+    var accent: [Color] = AccentGradient.brand
     @ViewBuilder let content: () -> Content
     @ViewBuilder let footer: () -> Footer
 
     var body: some View {
-        HStack(spacing: 0) {
-            LinearGradient(
-                colors: [SocialStyle.brandPink, SocialStyle.brandRose],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(width: 5)
-
-            VStack(alignment: .leading, spacing: 0) {
-                content()
-                footer().hidden().accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
-            .overlay(alignment: .bottom) {
-                footer()
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+            footer().hidden().accessibilityHidden(true)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+        .overlay(alignment: .bottom) {
+            footer()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+        }
+        // The 5pt bar sits beside the content, not under it.
+        .padding(.leading, 5)
+        .leadingAccentBar(accent)
         .background(Color(uiColor: .secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
 extension HomeCardChrome where Footer == EmptyView {
-    init(minHeight: CGFloat? = 180, @ViewBuilder content: @escaping () -> Content) {
-        self.init(minHeight: minHeight, content: content, footer: { EmptyView() })
+    init(minHeight: CGFloat? = 180, accent: [Color] = AccentGradient.brand, @ViewBuilder content: @escaping () -> Content) {
+        self.init(minHeight: minHeight, accent: accent, content: content, footer: { EmptyView() })
     }
 }
 

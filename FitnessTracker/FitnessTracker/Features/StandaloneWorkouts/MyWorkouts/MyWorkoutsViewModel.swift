@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import OSLog
 
-/// Drives the "Start a workout" screen: the caller's own custom workouts
+/// Drives the "My workouts" screen: the caller's own custom workouts
 /// (GET /api/standalone-workouts/mine, most recently changed first) plus
 /// delete. Create and edit run through `WorkoutBuilderViewModel`; this screen
 /// just reloads afterwards.
@@ -16,6 +16,41 @@ final class MyWorkoutsViewModel {
     private(set) var loadError: Error?
     /// A failed delete, shown as an error alert.
     var actionError: String?
+    /// The filter row's choice; `displayedWorkouts` applies it.
+    var sortOrder: SortOrder = .recent
+
+    /// How the list is ordered, from the filter row above it.
+    enum SortOrder: String, CaseIterable, Identifiable {
+        /// Most recently changed first: the server's order.
+        case recent = "Recent"
+        case name = "A–Z"
+        /// Most recently created first.
+        case newest = "Newest"
+
+        var id: Self { self }
+    }
+
+    /// `workouts` in the chosen order. Ties keep the server's order.
+    var displayedWorkouts: [StandaloneWorkoutSummaryDTO] {
+        switch sortOrder {
+        case .recent:
+            return workouts
+        case .name:
+            return workouts.enumerated().sorted { a, b in
+                switch a.element.displayName.localizedStandardCompare(b.element.displayName) {
+                case .orderedAscending: return true
+                case .orderedDescending: return false
+                case .orderedSame: return a.offset < b.offset
+                }
+            }.map(\.element)
+        case .newest:
+            return workouts.enumerated().sorted { a, b in
+                a.element.createdAt != b.element.createdAt
+                    ? a.element.createdAt > b.element.createdAt
+                    : a.offset < b.offset
+            }.map(\.element)
+        }
+    }
 
     // MARK: - Dependencies
     private let repository: StandaloneWorkoutRepository

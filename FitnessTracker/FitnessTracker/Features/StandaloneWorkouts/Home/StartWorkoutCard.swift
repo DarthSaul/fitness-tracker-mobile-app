@@ -32,10 +32,10 @@ struct StartWorkoutCard: View {
                     .background(Color.amberAccent.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Start a workout")
+                    Text("My Workouts")
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text("Browse saved, create, or freestyle")
+                    Text("Build your own or quick start")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -44,15 +44,7 @@ struct StartWorkoutCard: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Leading accent bar like the today card's, in gold → amber.
-            .background(alignment: .leading) {
-                LinearGradient(
-                    colors: [.goldAccent, .amberAccent],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(width: 5)
-            }
+            .leadingAccentBar(AccentGradient.gold)
             .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
             .contentShape(RoundedRectangle(cornerRadius: Self.cornerRadius))

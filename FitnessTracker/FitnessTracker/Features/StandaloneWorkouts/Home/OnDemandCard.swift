@@ -55,6 +55,7 @@ struct OnDemandCard: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .leadingAccentBar(AccentGradient.brand)
             .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }

@@ -15,10 +15,10 @@ struct CustomWorkoutViewModelTests {
         SessionManager(keychain: KeychainService(), tokenStore: TokenStore())
     }
 
-    private func makeSummary(id: String, name: String) -> StandaloneWorkoutSummaryDTO {
+    private func makeSummary(id: String, name: String, createdAt: Date = .now) -> StandaloneWorkoutSummaryDTO {
         StandaloneWorkoutSummaryDTO(
             id: id, category: nil, order: nil, name: name, description: nil,
-            createdAt: .now, count: StandaloneWorkoutSummaryDTO.Count(groups: 1),
+            createdAt: createdAt, count: StandaloneWorkoutSummaryDTO.Count(groups: 1),
             origin: .user, updatedAt: .now
         )
     }
@@ -94,6 +94,32 @@ struct CustomWorkoutViewModelTests {
         #expect(vm.workouts.map(\.id) == ["cw2", "cw1"])
         #expect(vm.hasLoadedOnce)
         #expect(vm.loadError == nil)
+    }
+
+    @Test("the filter row orders by recent change (server order), name or creation date")
+    func myWorkoutsSort() async {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let client = MockAPIClient()
+        // Server order is most recently changed first.
+        client.stub(.getMyStandaloneWorkouts, response: [
+            makeSummary(id: "a", name: "legs", createdAt: base),
+            makeSummary(id: "b", name: "Arms", createdAt: base.addingTimeInterval(200)),
+            makeSummary(id: "c", name: "Push 10", createdAt: base.addingTimeInterval(100)),
+            makeSummary(id: "d", name: "Push 9", createdAt: base.addingTimeInterval(100))
+        ])
+        let vm = MyWorkoutsViewModel(repository: StandaloneWorkoutRepository(apiClient: client), sessionManager: makeSessionManager())
+        await vm.load()
+
+        #expect(vm.sortOrder == .recent)
+        #expect(vm.displayedWorkouts.map(\.id) == ["a", "b", "c", "d"])
+
+        vm.sortOrder = .name
+        // Case-insensitive, and numbers compare as numbers.
+        #expect(vm.displayedWorkouts.map(\.id) == ["b", "a", "d", "c"])
+
+        vm.sortOrder = .newest
+        // Equal creation dates keep server order.
+        #expect(vm.displayedWorkouts.map(\.id) == ["b", "c", "d", "a"])
     }
 
     @Test("delete removes the row on success")

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// "Start a workout": a Create button over the user's own custom workouts.
-/// Pushed from Home's `StartWorkoutCard`, so it lives in Home's
-/// NavigationStack. Rows push the shared standalone detail screen (Start,
+/// "My workouts": the user's own custom workouts under a filter row, with
+/// Create in the navigation bar. Pushed from Home's `StartWorkoutCard`, so it
+/// lives in Home's NavigationStack. Rows push the shared standalone detail screen (Start,
 /// Edit, Delete). Reloads whenever it reappears, so changes made on the detail
 /// screen show up on return.
 struct MyWorkoutsView: View {
@@ -37,29 +37,28 @@ struct MyWorkoutsView: View {
     var body: some View {
         List {
             Section {
-                Button {
-                    isCreating = true
-                } label: {
-                    // Not a Label: inside a List, Label adopts the row layout
-                    // (fixed icon column, leading text), which pushed the
-                    // title off-centre.
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus")
-                        Text("Create a workout")
-                    }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+                filterRow
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
 
             workoutsSection
         }
-        .navigationTitle("Start a workout")
+        .navigationTitle("My workouts")
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isCreating = true
+                } label: {
+                    Label("Create", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+            }
+        }
         // Every appearance (first push and every return from detail) reloads.
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
@@ -87,6 +86,34 @@ struct MyWorkoutsView: View {
         }
     }
 
+    /// Capsule chips for the list's order, in the blue of the Create button.
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(MyWorkoutsViewModel.SortOrder.allCases) { order in
+                    let isSelected = viewModel.sortOrder == order
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) { viewModel.sortOrder = order }
+                    } label: {
+                        Text(order.rawValue)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .disabled(viewModel.workouts.count < 2)
+    }
+
     @ViewBuilder
     private var workoutsSection: some View {
         if viewModel.workouts.isEmpty {
@@ -112,8 +139,8 @@ struct MyWorkoutsView: View {
                 }
             }
         } else {
-            Section("My workouts") {
-                ForEach(viewModel.workouts) { workout in
+            Section {
+                ForEach(viewModel.displayedWorkouts) { workout in
                     NavigationLink {
                         StandaloneWorkoutDetailView(
                             viewModel: StandaloneWorkoutDetailViewModel(
