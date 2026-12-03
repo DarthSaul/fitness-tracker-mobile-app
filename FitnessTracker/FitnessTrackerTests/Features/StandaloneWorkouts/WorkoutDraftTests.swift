@@ -159,4 +159,53 @@ struct WorkoutDraftTests {
         #expect(body.groups[0].exercises[0].sets[0].effortTarget == "RPE 8")
         #expect(body.groups[0].exercises[0].sets[0].notes == "slow")
     }
+
+    @Test("effortPercent reads a leading percentage and nothing else")
+    func effortPercentReads() {
+        #expect(WorkoutDraft.SetEntry(effortTarget: "80%").effortPercent == 80)
+        #expect(WorkoutDraft.SetEntry(effortTarget: "72.5% of Bench 1RM").effortPercent == 72.5)
+        #expect(WorkoutDraft.SetEntry(effortTarget: "RPE 8").effortPercent == nil)
+        #expect(WorkoutDraft.SetEntry(effortTarget: "AMRAP").effortPercent == nil)
+        #expect(WorkoutDraft.SetEntry().effortPercent == nil)
+    }
+
+    @Test("setting effortPercent keeps a suffix, replaces other targets; clearing spares them")
+    func effortPercentWrites() {
+        var set = WorkoutDraft.SetEntry()
+        set.effortPercent = 80
+        #expect(set.effortTarget == "80%")
+
+        set.effortTarget = "80% of Bench 1RM"
+        set.effortPercent = 75
+        #expect(set.effortTarget == "75% of Bench 1RM")
+
+        set.effortPercent = nil
+        #expect(set.effortTarget == nil)
+
+        set.effortTarget = "RPE 8"
+        set.effortPercent = nil
+        #expect(set.effortTarget == "RPE 8")
+        set.effortPercent = 70
+        #expect(set.effortTarget == "70%")
+    }
+
+    @Test("Add set copies reps, weight and effort; effort is validated 1–100%")
+    func effortDuplicateAndValidation() {
+        let copy = WorkoutDraft.SetEntry(reps: 5, weight: 100, rpe: 8, effortTarget: "80%", notes: "n").duplicated()
+        #expect(copy.reps == 5 && copy.weight == 100 && copy.effortTarget == "80%")
+        #expect(copy.rpe == nil && copy.notes == nil)
+
+        var draft = validDraft()
+        draft.groups[0].exercises[0].sets[0].effortPercent = 120
+        #expect(draft.validationError == "Effort must be between 1% and 100%.")
+        draft.groups[0].exercises[0].sets[0].effortPercent = 100
+        #expect(draft.isValid)
+    }
+
+    @Test("format writes whole numbers without a decimal and never traps on huge ones")
+    func formatNumbers() {
+        #expect(WorkoutDraft.format(80) == "80")
+        #expect(WorkoutDraft.format(72.5) == "72.5")
+        #expect(WorkoutDraft.format(1e20) == String(1e20))
+    }
 }

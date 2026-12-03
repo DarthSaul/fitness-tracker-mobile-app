@@ -5,8 +5,8 @@ import Foundation
 ///
 /// A group with more than one exercise is a superset; a group with one is a
 /// standard block. The type is derived rather than stored so the two can't
-/// disagree. The builder edits reps and weight only; a set's RPE, effort
-/// target and notes (which the web builder can set) ride along untouched.
+/// disagree. The builder edits reps, weight and a percentage effort target;
+/// a set's RPE, notes and any non-percentage effort target ride along.
 nonisolated struct WorkoutDraft: Equatable, Sendable {
     var name: String = ""
     var description: String = ""
@@ -60,8 +60,35 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
             self.notes = notes
         }
 
-        /// A new set seeded with this one's reps and weight ("Add set").
-        func duplicated() -> SetEntry { SetEntry(reps: reps, weight: weight) }
+        /// A new set seeded with this one's reps, weight and effort ("Add set").
+        func duplicated() -> SetEntry { SetEntry(reps: reps, weight: weight, effortTarget: effortTarget) }
+
+        /// The percentage at the start of `effortTarget` ("80%", "80% of
+        /// Bench 1RM"), the form the live views display. Nil for any other
+        /// target ("RPE 8", "AMRAP").
+        ///
+        /// Setting a value rewrites only that leading number, keeping any
+        /// suffix, and replaces a non-percentage target. Clearing it removes
+        /// a percentage target but leaves a non-percentage one alone.
+        var effortPercent: Double? {
+            get {
+                guard let match = effortTarget?.firstMatch(of: #/^\s*(\d+(?:\.\d+)?)\s*%/#) else { return nil }
+                return Double(match.output.1)
+            }
+            set {
+                let match = effortTarget?.firstMatch(of: #/^\s*(\d+(?:\.\d+)?)\s*%/#)
+                guard let newValue else {
+                    if match != nil { effortTarget = nil }
+                    return
+                }
+                let percent = "\(WorkoutDraft.format(newValue))%"
+                if let match, let target = effortTarget {
+                    effortTarget = percent + target[match.range.upperBound...]
+                } else {
+                    effortTarget = percent
+                }
+            }
+        }
     }
 
     // MARK: - Limits (docs/API_CONTRACT_CUSTOM_WORKOUTS.md)
@@ -74,6 +101,8 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
         static let setsPerExerciseMax = 20
         static let repsRange = 1...1000
         static let weightRange = 0.0...2000.0
+        /// Client-side bound; the server only caps the target at 50 characters.
+        static let effortPercentRange = 1.0...100.0
         /// Sets a newly added exercise starts with.
         static let defaultSetCount = 3
     }
@@ -165,6 +194,9 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
                     if let weight = set.weight, !Limits.weightRange.contains(weight) {
                         return "Weight must be between 0 and \(Int(Limits.weightRange.upperBound))."
                     }
+                    if let effort = set.effortPercent, !Limits.effortPercentRange.contains(effort) {
+                        return "Effort must be between \(Int(Limits.effortPercentRange.lowerBound))% and \(Int(Limits.effortPercentRange.upperBound))%."
+                    }
                 }
             }
         }
@@ -172,6 +204,12 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
     }
 
     var isValid: Bool { validationError == nil }
+
+    /// "80" for whole numbers, "72.5" otherwise: how the builder shows and
+    /// writes numbers.
+    static func format(_ number: Double) -> String {
+        number.rounded() == number && abs(number) < 1e15 ? String(Int(number)) : String(number)
+    }
 
     // MARK: - Wire body
 
