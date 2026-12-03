@@ -4,10 +4,17 @@ import SwiftUI
 enum AccentGradient {
     /// Brand purple → rose: the program cards and On Demand.
     static let brand: [Color] = [SocialStyle.brandPink, SocialStyle.brandRose]
-    /// Lime → emerald: the Next Up card, echoing its green Start button.
+    /// Lime → emerald: the Next Up and Scheduled cards, echoing the green
+    /// Start button.
     static let green: [Color] = [
         Color(red: 0.55, green: 0.90, blue: 0.35),
         Color(red: 0.10, green: 0.70, blue: 0.45)
+    ]
+    /// Sky → system blue: the No active program card, matching its blue
+    /// Explore button.
+    static let blue: [Color] = [
+        Color(red: 0.35, green: 0.78, blue: 1.0),
+        Color(red: 0.0, green: 0.48, blue: 1.0)
     ]
     /// Gold → amber: My Workouts.
     static let gold: [Color] = [.goldAccent, .amberAccent]

@@ -148,26 +148,8 @@ private struct StartNextCard: View {
                         .font(.system(size: 21, weight: .bold))
                 }
 
-                if !viewModel.nextWorkoutExerciseNames.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(viewModel.nextWorkoutExerciseNames.prefix(3), id: \.self) { name in
-                            HStack(spacing: 8) {
-                                Image(systemName: "circle.fill")
-                                    .font(.system(size: 6))
-                                    .foregroundStyle(.purple)
-                                Text(name)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.primary)
-                            }
-                        }
-                        if viewModel.nextWorkoutExerciseNames.count > 3 {
-                            Text("+\(viewModel.nextWorkoutExerciseNames.count - 3) more")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
+                ExercisePreviewList(names: viewModel.nextWorkoutExerciseNames)
                     .padding(.top, 2)
-                }
 
                 HStack(spacing: 8) {
                     Button {
@@ -236,23 +218,58 @@ private struct StartNextCard: View {
     }
 }
 
+// MARK: - Exercise preview
+
+/// The first three exercise names as a bulleted list, then "+N more". Bullets
+/// take the text colour (white in dark mode, black in light) so they read as
+/// list marks, not an accent.
+struct ExercisePreviewList: View {
+    let names: [String]
+
+    var body: some View {
+        if !names.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(names.prefix(3).enumerated()), id: \.offset) { _, name in
+                    HStack(spacing: 8) {
+                        Image(systemName: "circle.fill")
+                            .font(.system(size: 6))
+                            .foregroundStyle(.primary)
+                            .accessibilityHidden(true)
+                        Text(name)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                    }
+                }
+                if names.count > 3 {
+                    Text("+\(names.count - 3) more")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - No program
 
 private struct NoProgramCard: View {
     @Environment(TabSelection.self) private var tabSelection
 
     var body: some View {
-        HomeCardChrome {
+        HomeCardChrome(accent: AccentGradient.blue) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("No active program")
                     .font(.headline)
-                Text("Find a program in Program → Explore and activate it to start training.")
+                Text("Find a program in Program → Explore, use a saved workout, build a new workout, or browse the catalog below.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button("Explore programs") { tabSelection.selectProgram(.explore) }
-                    .buttonStyle(.bordered)
             }
+        } footer: {
+            Button { tabSelection.selectProgram(.explore) } label: {
+                PrimaryWorkoutButtonLabel(title: "Explore programs", background: .accentColor, foreground: .white)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 12)
         }
     }
 }

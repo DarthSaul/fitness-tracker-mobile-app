@@ -68,7 +68,8 @@ struct HomeView: View {
                             }
                         }
                     } else if viewModel.isSelectedDateInFuture {
-                        // Future date → scheduling lives here.
+                        // Future date → scheduling lives here, program or not
+                        // (standalone workouts schedule without one).
                         HomeScheduledCard(viewModel: viewModel, minHeight: todayCardHeight ?? 180) {
                             scheduleSheetPresented = true
                         }
@@ -149,7 +150,7 @@ struct HomeView: View {
             Task { await viewModel.load() }
         }
         .sheet(isPresented: $scheduleSheetPresented) {
-            ScheduleWorkoutSheet(viewModel: viewModel)
+            ScheduleWorkoutSheet(viewModel: viewModel, standaloneRepository: standaloneRepository)
         }
     }
 

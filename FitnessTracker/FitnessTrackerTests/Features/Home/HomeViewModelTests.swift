@@ -103,12 +103,13 @@ struct HomeViewModelTests {
         calendar: Calendar = .current
     ) -> (HomeViewModel, MockAPIClient) {
         let client = MockAPIClient()
+        // The calendar form, fetched with or without a program.
+        client.stub(
+            .getScheduledWorkouts(userProgramId: nil, from: nil, to: nil),
+            response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: scheduled)
+        )
         if let active {
             client.stub(.getActiveUserProgram, response: active)
-            client.stub(
-                .getScheduledWorkouts(userProgramId: active.id, from: nil, to: nil),
-                response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: scheduled)
-            )
         } else {
             client.handlers["GET /api/user-programs/active"] = { _ in
                 throw APIError.httpError(statusCode: 404, message: nil, data: Data())
@@ -243,18 +244,11 @@ struct HomeViewModelTests {
         #expect(vm.scheduledWorkouts.map(\.id) == ["sw1"])
 
         client.stub(.getActiveUserProgram, response: makeActiveProgram(id: "up2"))
-        var requestedRunIds: [String] = []
-        client.handlers["GET /api/scheduled-workouts"] = { endpoint in
-            if case .getScheduledWorkouts(let userProgramId, _, _) = endpoint {
-                requestedRunIds.append(userProgramId)
-            }
-            return try JSONCoding.encoder.encode(ScheduledWorkoutsResponseDTO(scheduledWorkouts: []))
-        }
+        // The calendar form still returns the old run's day; Home drops it.
         await vm.load()
 
         #expect(vm.activeProgram?.id == "up2")
         #expect(vm.activeProgram?.currentWeek == 1)
-        #expect(requestedRunIds == ["up2"])
         #expect(vm.scheduledWorkouts.isEmpty)
     }
 
@@ -499,7 +493,7 @@ struct HomeViewModelTests {
         )
         // The post-schedule refresh re-fetches the list — re-stub it.
         client.stub(
-            .getScheduledWorkouts(userProgramId: active.id, from: nil, to: nil),
+            .getScheduledWorkouts(userProgramId: nil, from: nil, to: nil),
             response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: [newScheduled])
         )
 
@@ -509,7 +503,116 @@ struct HomeViewModelTests {
         #expect(vm.scheduleError == nil)
     }
 
-    @Test("unscheduleSelected DELETEs and refreshes")
+    @Test("scheduling a day already on another date moves it: DELETE, then POST on the new date")
+    func scheduleMovesAMissedDay() async throws {
+        let active = makeActiveProgram()
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let nextDay = try #require(Calendar.current.date(byAdding: .day, value: 1, to: fixedDate))
+        let missed = makeScheduled(id: "sw1", week: 1, day: 1, on: fixedDate)
+        let (vm, client) = makeViewModel(active: active, scheduled: [missed])
+        await vm.load()
+        vm.selectedDate = nextDay
+        #expect(!vm.isDayCompleted(week: 1, day: 1))
+
+        client.stub(.unscheduleWorkout(id: "sw1"), response: ["ok": true])
+        let moved = makeScheduled(id: "sw2", week: 1, day: 1, on: nextDay)
+        client.stub(
+            .scheduleWorkout(ScheduleWorkoutBody(
+                userProgramId: active.id, weekNumber: 1, dayNumber: 1, scheduledDate: CalendarDay(nextDay)
+            )),
+            response: ScheduleWorkoutResponseDTO(scheduledWorkout: moved)
+        )
+        client.stub(
+            .getScheduledWorkouts(userProgramId: nil, from: nil, to: nil),
+            response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: [moved])
+        )
+
+        await vm.schedule(weekNumber: 1, dayNumber: 1)
+
+        #expect(vm.scheduleError == nil)
+        #expect(client.callCount(for: .unscheduleWorkout(id: "sw1")) == 1)
+        #expect(vm.scheduledForSelectedDate.map(\.id) == ["sw2"])
+    }
+
+    @Test("a failed move puts the day back on its old date")
+    func failedMoveRestores() async throws {
+        let active = makeActiveProgram()
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let nextDay = try #require(Calendar.current.date(byAdding: .day, value: 1, to: fixedDate))
+        let (vm, client) = makeViewModel(active: active, scheduled: [makeScheduled(id: "sw1", week: 1, day: 1, on: fixedDate)])
+        await vm.load()
+        vm.selectedDate = nextDay
+
+        client.stub(.unscheduleWorkout(id: "sw1"), response: ["ok": true])
+        var postedDays: [String] = []
+        client.handlers[MockAPIClient.key(method: .post, path: "/api/scheduled-workouts")] = { endpoint in
+            guard case .scheduleWorkout(let body) = endpoint else { return Data() }
+            postedDays.append(body.scheduledDate.key)
+            if postedDays.count == 1 {
+                throw APIError.httpError(statusCode: 409, message: "This day or date is already scheduled", data: Data())
+            }
+            return try JSONCoding.encoder.encode(ScheduleWorkoutResponseDTO(
+                scheduledWorkout: self.makeScheduled(id: "sw3", week: 1, day: 1, on: fixedDate)
+            ))
+        }
+
+        await vm.schedule(weekNumber: 1, dayNumber: 1)
+
+        #expect(vm.scheduleError != nil)
+        #expect(postedDays == [CalendarDay(nextDay).key, CalendarDay(fixedDate).key])
+    }
+
+    @Test("only completed days are off limits")
+    func completedDaysOnly() async {
+        let (vm, _) = makeViewModel(
+            active: makeActiveProgram(),
+            sessions: [makeSession(week: 1, day: 1), makeSession(week: 1, day: 2, status: .inProgress)]
+        )
+        await vm.load()
+
+        #expect(vm.isDayCompleted(week: 1, day: 1))
+        #expect(!vm.isDayCompleted(week: 1, day: 2))
+        #expect(!vm.isDayCompleted(week: 1, day: 3))
+    }
+
+    @Test("a standalone workout schedules without a program, and only the active run's days show")
+    func standaloneScheduling() async throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let standalone = ScheduledWorkoutDTO(
+            id: "sa1", userProgramId: nil, weekNumber: nil, dayNumber: nil,
+            scheduledDate: CalendarDay(fixedDate), createdAt: .now, standaloneWorkoutId: "cw1",
+            standaloneWorkout: .init(id: "cw1", name: "Push Day", category: nil, origin: .user)
+        )
+        let otherRun = ScheduledWorkoutDTO(
+            id: "old", userProgramId: "paused-run", weekNumber: 1, dayNumber: 1,
+            scheduledDate: CalendarDay(fixedDate), createdAt: .now
+        )
+        let (vm, client) = makeViewModel(active: nil, scheduled: [standalone, otherRun])
+        await vm.load()
+        vm.selectedDate = fixedDate
+
+        #expect(vm.scheduledForSelectedDate.map(\.id) == ["sa1"])
+        #expect(vm.scheduledForSelectedDate.first?.standaloneWorkout?.displayName == "Push Day")
+
+        var sent: APIEndpoint?
+        client.handlers[MockAPIClient.key(method: .post, path: "/api/scheduled-workouts")] = { endpoint in
+            sent = endpoint
+            return try JSONCoding.encoder.encode(ScheduleWorkoutResponseDTO(scheduledWorkout: standalone))
+        }
+        await vm.scheduleStandalone(workoutId: "cw2")
+
+        let request = try #require(sent).urlRequest(
+            baseURL: try #require(URL(string: "https://example.test")), accessToken: nil
+        )
+        let httpBody = try #require(request.httpBody)
+        let json = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: Any])
+        // Program-day keys must be absent, not null: the server 400s either way.
+        #expect(Set(json.keys) == ["standaloneWorkoutId", "scheduledDate"])
+        #expect(json["standaloneWorkoutId"] as? String == "cw2")
+        #expect(vm.scheduleError == nil)
+    }
+
+    @Test("unschedule DELETEs and refreshes")
     func unscheduleRoundTrip() async throws {
         let active = makeActiveProgram()
         // Use a fixed date instead of .now to keep the test deterministic at
@@ -526,11 +629,11 @@ struct HomeViewModelTests {
 
         client.stub(.unscheduleWorkout(id: "sw1"), response: ["ok": true])
         client.stub(
-            .getScheduledWorkouts(userProgramId: active.id, from: nil, to: nil),
+            .getScheduledWorkouts(userProgramId: nil, from: nil, to: nil),
             response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: [])
         )
 
-        await vm.unscheduleSelected()
+        await vm.unschedule(target)
 
         #expect(vm.scheduledWorkouts.isEmpty)
         #expect(vm.scheduleError == nil)
@@ -641,7 +744,7 @@ struct HomeViewModelTests {
         let active = makeActiveProgram()
         let (vm, client) = makeViewModel(active: active, calendar: calendar)
         client.stubJSON(
-            .getScheduledWorkouts(userProgramId: active.id, from: nil, to: nil),
+            .getScheduledWorkouts(userProgramId: nil, from: nil, to: nil),
             """
             {"scheduledWorkouts":[{"id":"sw1","userProgramId":"up1","weekNumber":1,"dayNumber":2,\
             "scheduledDate":"2026-10-08T00:00:00.000Z","createdAt":"2026-10-01T12:00:00.000Z"}]}
@@ -650,9 +753,9 @@ struct HomeViewModelTests {
         await vm.load()
 
         vm.selectedDate = try localMidnight(2026, 10, 8, in: calendar)
-        #expect(vm.scheduledForSelectedDate?.id == "sw1")
+        #expect(vm.scheduledForSelectedDate.map(\.id) == ["sw1"])
         vm.selectedDate = try localMidnight(2026, 10, 7, in: calendar)
-        #expect(vm.scheduledForSelectedDate == nil)
+        #expect(vm.scheduledForSelectedDate.isEmpty)
         #expect(vm.scheduledDateKeys == ["2026-10-08"])
     }
 

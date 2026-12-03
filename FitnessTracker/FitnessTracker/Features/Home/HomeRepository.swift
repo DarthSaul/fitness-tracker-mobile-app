@@ -47,8 +47,10 @@ final class HomeRepository {
         }
     }
 
+    /// With `userProgramId` nil, the calendar form: everything the caller has
+    /// scheduled, program days of every run and standalone workouts.
     func fetchScheduledWorkouts(
-        userProgramId: String,
+        userProgramId: String? = nil,
         from: Date? = nil,
         to: Date? = nil
     ) async throws -> [ScheduledWorkoutDTO] {
@@ -74,6 +76,16 @@ final class HomeRepository {
                 dayNumber: dayNumber,
                 scheduledDate: scheduledDate
             ))
+        )
+        return response.scheduledWorkout
+    }
+
+    /// Schedules a standalone workout (curated, or the caller's own custom
+    /// one). 409 when the caller already has a standalone workout that date.
+    @discardableResult
+    func scheduleStandaloneWorkout(id: String, scheduledDate: CalendarDay) async throws -> ScheduledWorkoutDTO {
+        let response: ScheduleWorkoutResponseDTO = try await apiClient.send(
+            .scheduleWorkout(ScheduleWorkoutBody(standaloneWorkoutId: id, scheduledDate: scheduledDate))
         )
         return response.scheduledWorkout
     }
