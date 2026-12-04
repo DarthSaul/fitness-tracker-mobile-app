@@ -1,3 +1,5 @@
+import BlurSwiftUI
+import BlurUIKit
 import SwiftUI
 import SwiftData
 
@@ -102,8 +104,15 @@ private struct ProgramScreen: View {
                 .padding(.horizontal)
                 .padding(.bottom, 4)
             }
-            .background(Color(.systemBackground))
+            // Blurs the content scrolling under the pinned header while
+            // letting the photo show through.
+            .background {
+                VariableBlur(direction: .down)
+                    .passesTouchesThrough(true)
+                    .ignoresSafeArea(edges: .top)
+            }
         }
+        .background { PhotoBackdrop() }
         .toolbar(.hidden, for: .navigationBar)
         // Manage's Info chip opens a program from the library, so load it
         // even if Explore hasn't been opened yet.

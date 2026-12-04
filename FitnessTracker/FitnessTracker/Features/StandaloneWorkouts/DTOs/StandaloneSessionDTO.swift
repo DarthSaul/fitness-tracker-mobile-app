@@ -43,10 +43,15 @@ nonisolated struct StandaloneSessionListItemDTO: Codable, Sendable, Equatable, I
         /// Null for custom (`origin: USER`) workouts.
         let order: Int?
         let name: String?
+        /// True for an in-progress freestyle session: resume it into the
+        /// freestyle builder, not the fixed-workout screen.
+        var isDraft: Bool? = nil
 
         var displayName: String {
             standaloneWorkoutDisplayName(name: name, category: category, order: order)
         }
+
+        var isFreestyleDraft: Bool { isDraft == true }
     }
 
     enum CodingKeys: String, CodingKey {

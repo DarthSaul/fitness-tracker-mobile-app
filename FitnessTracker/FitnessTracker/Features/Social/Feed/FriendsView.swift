@@ -71,7 +71,7 @@ private struct FriendsFeedContent: View {
             .padding(.horizontal, SocialStyle.screenInset)
             .padding(.bottom, 24)
         }
-        .background(SocialStyle.background)
+        .background { PhotoBackdrop() }
         .scrollingTitleChrome(title: "Friends")
         .navigationTitle("Friends")
         .toolbar(.hidden, for: .navigationBar)

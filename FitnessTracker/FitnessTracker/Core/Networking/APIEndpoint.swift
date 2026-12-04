@@ -109,8 +109,16 @@ enum APIEndpoint {
     case recordStandaloneSet(sessionId: String, body: RecordStandaloneSetBody)
     case updateStandaloneSet(sessionId: String, setId: String, body: UpdateSetBody)
     case deleteStandaloneSet(sessionId: String, setId: String)
-    case completeStandaloneSession(id: String, body: CompleteWorkoutBody?)
+    case completeStandaloneSession(id: String, body: CompleteStandaloneSessionBody?)
     case abandonStandaloneSession(id: String)
+
+    // Freestyle sessions (a standalone session on a draft custom workout,
+    // built while it's logged)
+    case startFreestyleSession(StartFreestyleSessionBody)
+    case addFreestyleExercise(sessionId: String, body: AddFreestyleExerciseBody)
+    case addFreestyleSet(sessionId: String, exerciseId: String)
+    case removeFreestyleExercise(sessionId: String, exerciseId: String)
+    case removeFreestyleSet(sessionId: String, exerciseId: String, setId: String)
 
     // Exercises
     case getExercises(search: String?)
@@ -266,6 +274,15 @@ extension APIEndpoint {
             return "/api/standalone-workout-sessions/\(sessionId)/sets/\(setId)"
         case .completeStandaloneSession(let id, _): return "/api/standalone-workout-sessions/\(id)/complete"
         case .abandonStandaloneSession(let id): return "/api/standalone-workout-sessions/\(id)"
+        case .startFreestyleSession: return "/api/standalone-workout-sessions/freestyle"
+        case .addFreestyleExercise(let sessionId, _):
+            return "/api/standalone-workout-sessions/\(sessionId)/exercises"
+        case .addFreestyleSet(let sessionId, let exerciseId):
+            return "/api/standalone-workout-sessions/\(sessionId)/exercises/\(exerciseId)/sets"
+        case .removeFreestyleExercise(let sessionId, let exerciseId):
+            return "/api/standalone-workout-sessions/\(sessionId)/exercises/\(exerciseId)"
+        case .removeFreestyleSet(let sessionId, let exerciseId, let setId):
+            return "/api/standalone-workout-sessions/\(sessionId)/exercises/\(exerciseId)/sets/\(setId)"
 
         // Exercises
         case .getExercises: return "/api/exercises"
@@ -361,6 +378,7 @@ extension APIEndpoint {
              .createWorkout, .recordSet, .addExtraSet, .swapExercise, .addAdHocSet,
              .createStandaloneWorkout,
              .createStandaloneSession, .recordStandaloneSet,
+             .startFreestyleSession, .addFreestyleExercise, .addFreestyleSet,
              .registerDevice,
              .createFeedback,
              .follow, .acceptFollowRequest,
@@ -389,6 +407,7 @@ extension APIEndpoint {
              .clearWorkoutRating, .clearStandaloneSessionRating,
              .deleteStandaloneWorkout,
              .deleteStandaloneSet, .abandonStandaloneSession,
+             .removeFreestyleExercise, .removeFreestyleSet,
              .unregisterDevice, .deleteAccount,
              .unfollow, .removeFollower, .deleteFollowRequest,
              .deletePost, .removeReaction, .unblock:
@@ -428,6 +447,8 @@ extension APIEndpoint {
         case .recordStandaloneSet(_, let b): return b
         case .updateStandaloneSet(_, _, let b): return b
         case .completeStandaloneSession(_, let b): return b
+        case .startFreestyleSession(let b): return b
+        case .addFreestyleExercise(_, let b): return b
         case .updateExerciseNotes(_, let b): return b
         case .registerDevice(let b): return b
         case .updateFeedback(_, let b): return b
@@ -703,6 +724,29 @@ nonisolated struct CompleteCoreWorkoutBody: Encodable, Sendable {
 /// POST /api/standalone-workout-sessions.
 nonisolated struct CreateStandaloneSessionBody: Encodable, Sendable {
     let standaloneWorkoutId: String
+}
+
+/// PATCH /api/standalone-workout-sessions/:id/complete. `keep` is required
+/// for a freestyle session (true joins My Workouts, false archives the draft)
+/// and `name` optionally renames it; other sessions ignore both. Nil fields
+/// are omitted, so a fixed-workout completion sends only `completedAt`.
+nonisolated struct CompleteStandaloneSessionBody: Encodable, Sendable, Equatable {
+    var completedAt: Date? = nil
+    var keep: Bool? = nil
+    var name: String? = nil
+}
+
+/// POST /api/standalone-workout-sessions/freestyle. A nil or blank name gets
+/// the server's dated default ("Freestyle · Dec 1, 2026").
+nonisolated struct StartFreestyleSessionBody: Encodable, Sendable, Equatable {
+    var name: String? = nil
+}
+
+/// POST /api/standalone-workout-sessions/:id/exercises. Appends the exercise
+/// as its own STANDARD group with `setCount` (1–20) blank sets.
+nonisolated struct AddFreestyleExerciseBody: Encodable, Sendable, Equatable {
+    let exerciseId: String
+    var setCount: Int? = nil
 }
 
 /// POST /api/standalone-workouts (create) and PUT /api/standalone-workouts/:id

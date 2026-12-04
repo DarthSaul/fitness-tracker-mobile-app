@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// "My workouts": the user's own custom workouts under a filter row, with
-/// Create in the navigation bar. Pushed from Home's `StartWorkoutCard`, so it
+/// Create in the navigation bar and a floating "Freestyle workout" button
+/// that starts an empty session to build while training. Pushed from Home's `StartWorkoutCard`, so it
 /// lives in Home's NavigationStack. Rows push the shared standalone detail screen (Start,
 /// Edit, Delete). Reloads whenever it reappears, so changes made on the detail
 /// screen show up on return.
@@ -11,8 +12,10 @@ struct MyWorkoutsView: View {
     private let workoutRepository: WorkoutRepository
     private let sessionManager: SessionManager
 
+    @State private var freestyle: FreestyleStartViewModel
     @State private var isCreating = false
     @State private var pendingDelete: StandaloneWorkoutSummaryDTO?
+    @Environment(LiveWorkoutPresentation.self) private var liveWorkout
 
     init(
         viewModel: MyWorkoutsViewModel,
@@ -21,6 +24,11 @@ struct MyWorkoutsView: View {
         sessionManager: SessionManager
     ) {
         _viewModel = State(initialValue: viewModel)
+        _freestyle = State(initialValue: FreestyleStartViewModel(
+            repository: repository,
+            workoutRepository: workoutRepository,
+            sessionManager: sessionManager
+        ))
         self.repository = repository
         self.workoutRepository = workoutRepository
         self.sessionManager = sessionManager
@@ -34,6 +42,14 @@ struct MyWorkoutsView: View {
         Binding(get: { viewModel.actionError != nil }, set: { if !$0 { viewModel.actionError = nil } })
     }
 
+    private var freestyleBlockerBinding: Binding<Bool> {
+        Binding(get: { freestyle.blocker != nil }, set: { if !$0 { freestyle.blocker = nil } })
+    }
+
+    private var freestyleErrorBinding: Binding<Bool> {
+        Binding(get: { freestyle.actionError != nil }, set: { if !$0 { freestyle.actionError = nil } })
+    }
+
     var body: some View {
         List {
             Section {
@@ -44,6 +60,7 @@ struct MyWorkoutsView: View {
 
             workoutsSection
         }
+        .safeAreaInset(edge: .bottom) { freestyleButton }
         .navigationTitle("My workouts")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -62,6 +79,11 @@ struct MyWorkoutsView: View {
         // Every appearance (first push and every return from detail) reloads.
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
+        // A freestyle workout saved with "Save to My Workouts" belongs here
+        // once the live cover closes.
+        .onChange(of: liveWorkout.isPresented) { _, isPresented in
+            if !isPresented { Task { await viewModel.load() } }
+        }
         .sheet(isPresented: $isCreating) {
             WorkoutBuilderView(
                 viewModel: WorkoutBuilderViewModel(repository: repository, sessionManager: sessionManager)
@@ -84,6 +106,59 @@ struct MyWorkoutsView: View {
         } message: {
             Text(viewModel.actionError ?? "")
         }
+        .alert("Workout in progress", isPresented: freestyleBlockerBinding) {
+            freestyleBlockerActions
+        } message: {
+            Text("You're in the middle of \(freestyle.blocker?.workoutName ?? "another workout"). Complete it or discard it to start a freestyle workout.")
+        }
+        .alert("Couldn't start workout", isPresented: freestyleErrorBinding) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(freestyle.actionError ?? "")
+        }
+    }
+
+    // MARK: - Freestyle
+
+    /// Floats over the list's bottom edge; the safe-area inset keeps the last
+    /// rows scrollable out from under it.
+    private var freestyleButton: some View {
+        Button {
+            Task { present(await freestyle.start()) }
+        } label: {
+            // Same face as Home's green Start workout button.
+            PrimaryWorkoutButtonLabel(
+                title: freestyle.isStarting ? "Starting…" : "Start a workout",
+                systemImage: "figure.strengthtraining.traditional"
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(freestyle.isStarting)
+        .opacity(freestyle.isStarting ? 0.6 : 1)
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .accessibilityHint("Starts an empty workout you build as you train")
+    }
+
+    @ViewBuilder
+    private var freestyleBlockerActions: some View {
+        // Capture the blocker synchronously: the alert binding clears it
+        // before the Task body runs.
+        Button("Complete it") {
+            guard let blocker = freestyle.blocker else { return }
+            Task { present(await freestyle.resolveBlockerAndStart(blocker, discard: false)) }
+        }
+        Button("Discard it", role: .destructive) {
+            guard let blocker = freestyle.blocker else { return }
+            Task { present(await freestyle.resolveBlockerAndStart(blocker, discard: true)) }
+        }
+        Button("Cancel", role: .cancel) { }
+    }
+
+    private func present(_ sessionId: String?) {
+        guard let sessionId else { return }
+        liveWorkout.presentStandalone(sessionId: sessionId)
     }
 
     /// Capsule chips for the list's order, in the blue of the Create button.

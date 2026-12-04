@@ -14,6 +14,11 @@ struct StandaloneLiveWorkoutView: View {
     @State private var presentedSheet: PresentedSheet?
     @State private var showCompleteConfirmation = false
     @State private var showAbandonConfirmation = false
+    /// Freestyle finish prompt (keep in My Workouts or not) and its name field.
+    @State private var showFreestyleFinish = false
+    @State private var freestyleName = ""
+    /// Freestyle exercise awaiting the remove confirmation.
+    @State private var pendingRemoval: StandaloneWorkoutExerciseDTO?
     /// Rest stopwatch — owned here (not in the sheet) so it keeps counting
     /// while the timer drawer is dismissed and reopened.
     @State private var restStopwatch = RestStopwatch()
@@ -78,12 +83,53 @@ struct StandaloneLiveWorkoutView: View {
                 .confirmationAlert(
                     "Abandon this workout?",
                     isPresented: $showAbandonConfirmation,
-                    message: "All recorded sets for this session will be discarded.",
+                    message: viewModel.isFreestyle
+                        ? "This workout and all its recorded sets will be deleted."
+                        : "All recorded sets for this session will be discarded.",
                     confirmLabel: "Abandon",
                     confirmRole: .destructive
                 ) {
                     Task { if await viewModel.abandonWorkout() { dismiss() } }
                 }
+                // Three choices plus a name field, so a raw alert rather than
+                // `.confirmationAlert`.
+                .alert("Finish workout", isPresented: $showFreestyleFinish) {
+                    TextField("Workout name", text: $freestyleName)
+                    Button("Save to My Workouts") { finishFreestyle(keep: true) }
+                    Button("Finish without saving") { finishFreestyle(keep: false) }
+                    Button("Cancel", role: .cancel) { }
+                } message: {
+                    Text("Save this workout to My Workouts to do it again later. Either way, it's kept in your history.")
+                }
+                .confirmationAlert(
+                    "Remove \(pendingRemoval?.exercise.name ?? "exercise")?",
+                    isPresented: removalBinding,
+                    message: "Its sets, and anything you've logged for it, will be removed.",
+                    confirmLabel: "Remove",
+                    confirmRole: .destructive
+                ) {
+                    guard let exercise = pendingRemoval else { return }
+                    Task { await viewModel.removeFreestyleExercise(exerciseId: exercise.id) }
+                }
+        }
+    }
+
+    private var removalBinding: Binding<Bool> {
+        Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
+    }
+
+    private func finishFreestyle(keep: Bool) {
+        // Captured before finishing: the summary reflects the workout as the
+        // user finished it.
+        let name = freestyleName
+        let summary = viewModel.freestyleCompletionSummary(name: name)
+        Task {
+            guard await viewModel.finishFreestyle(keep: keep, name: name) else { return }
+            if let summary {
+                withAnimation { completionSummary = summary }
+            } else {
+                dismiss()
+            }
         }
     }
 
@@ -106,6 +152,7 @@ struct StandaloneLiveWorkoutView: View {
 
     private var workoutForm: some View {
         Form {
+            freestyleEmptyState
             exerciseSections
             adhocSection
             actionsSection
@@ -237,6 +284,12 @@ struct StandaloneLiveWorkoutView: View {
                                 ))
                             },
                             onAddExtraSet: {
+                                // Freestyle appends a template set to log;
+                                // fixed workouts log an ad-hoc extra set.
+                                if viewModel.isFreestyle {
+                                    Task { await viewModel.addFreestyleSet(exerciseId: exercise.id) }
+                                    return
+                                }
                                 presentedSheet = .setLog(.extra(
                                     exerciseName: exercise.exercise.name,
                                     exerciseId: exercise.id,
@@ -253,7 +306,8 @@ struct StandaloneLiveWorkoutView: View {
                             onShowDemo: {
                                 presentedSheet = .demo(SheetTarget(exerciseId: exercise.exercise.id, exerciseName: exercise.exercise.name))
                             },
-                            restSeconds: restSeconds(at: index, in: group)
+                            restSeconds: restSeconds(at: index, in: group),
+                            onRemoveExercise: viewModel.isFreestyle ? { pendingRemoval = exercise } : nil
                         )
                     }
                 } header: {
@@ -264,8 +318,10 @@ struct StandaloneLiveWorkoutView: View {
     }
 
     /// Group label wins when present (e.g. "Cardio"); otherwise the type.
+    /// Freestyle groups each hold one exercise, so they're just numbered.
     private func groupHeader(for group: StandaloneWorkoutGroupDTO) -> String {
         if let label = group.label, !label.isEmpty { return label }
+        if viewModel.isFreestyle { return "Exercise \(group.order)" }
         return group.type == .superset ? "Superset" : "Standard"
     }
 
@@ -277,6 +333,21 @@ struct StandaloneLiveWorkoutView: View {
             return nil
         }
         return group.restSeconds
+    }
+
+    // MARK: - Freestyle
+
+    @ViewBuilder
+    private var freestyleEmptyState: some View {
+        if viewModel.isFreestyle, viewModel.workout?.groups.isEmpty == true {
+            Section {
+                ContentUnavailableView(
+                    "Build as you go",
+                    systemImage: "figure.strengthtraining.traditional",
+                    description: Text("Add an exercise, log your sets, and add more as you train.")
+                )
+            }
+        }
     }
 
     // MARK: - Ad-hoc
@@ -317,7 +388,7 @@ struct StandaloneLiveWorkoutView: View {
     private var actionsSection: some View {
         Section {
             Button {
-                presentedSheet = .adHocSearch
+                presentedSheet = viewModel.isFreestyle ? .freestyleSearch : .adHocSearch
             } label: {
                 Label("Add exercise", systemImage: "plus.circle")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -327,6 +398,7 @@ struct StandaloneLiveWorkoutView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            .disabled(viewModel.isEditingFreestyle || viewModel.isCompleting)
         }
     }
 
@@ -336,7 +408,12 @@ struct StandaloneLiveWorkoutView: View {
     private var completionSection: some View {
         Section {
             Button {
-                showCompleteConfirmation = true
+                if viewModel.isFreestyle {
+                    freestyleName = viewModel.workoutDisplayName
+                    showFreestyleFinish = true
+                } else {
+                    showCompleteConfirmation = true
+                }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
@@ -357,11 +434,19 @@ struct StandaloneLiveWorkoutView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(viewModel.isCompleting)
+            .disabled(
+                viewModel.isCompleting
+                    || (viewModel.isFreestyle && (!viewModel.hasLoggedSets || viewModel.isEditingFreestyle))
+            )
             // Edge-to-edge standalone button (not part of the card above).
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+        } footer: {
+            // The server won't finish an empty freestyle session.
+            if viewModel.isFreestyle && !viewModel.hasLoggedSets {
+                Text("Log a set to finish. To start over, use the trash button.")
+            }
         }
     }
 
@@ -385,6 +470,8 @@ struct StandaloneLiveWorkoutView: View {
                 .presentationDragIndicator(.visible)
         case .adHocSearch:
             adHocSearchSheet()
+        case .freestyleSearch:
+            freestyleSearchSheet()
         case .restTimer:
             RestTimerSheet(stopwatch: restStopwatch)
         }
@@ -488,6 +575,16 @@ struct StandaloneLiveWorkoutView: View {
         }
     }
 
+    private func freestyleSearchSheet() -> some View {
+        let vm = viewModel
+        return ExerciseSearchSheet(
+            title: "Add exercise",
+            subtitle: "It's added with \(StandaloneLiveWorkoutViewModel.freestyleStartingSetCount) sets to log."
+        ) { exercise in
+            await vm.addFreestyleExercise(exerciseId: exercise.id)
+        }
+    }
+
     // MARK: - Targets (sheet identifiers)
 
     fileprivate enum PresentedSheet: Identifiable {
@@ -496,6 +593,7 @@ struct StandaloneLiveWorkoutView: View {
         case notes(SheetTarget)
         case demo(SheetTarget)
         case adHocSearch
+        case freestyleSearch
         case restTimer
 
         var id: String {
@@ -505,6 +603,7 @@ struct StandaloneLiveWorkoutView: View {
             case .notes(let t): return "notes-\(t.id)"
             case .demo(let t): return "demo-\(t.id)"
             case .adHocSearch: return "adHocSearch"
+            case .freestyleSearch: return "freestyleSearch"
             case .restTimer: return "restTimer"
             }
         }
