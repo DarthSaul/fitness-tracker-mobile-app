@@ -111,9 +111,16 @@ struct PagedWorkoutView<ExerciseContent: View, FinishContent: View>: View {
             .padding(.bottom, PagedMetrics.dotsVerticalPadding - PagedMetrics.dotsNudgeDown)
             .frame(maxWidth: .infinity)
             .background(alignment: .bottom) {
+                // Bleeds `blurBleed` below the row, under the bottom bar, at
+                // full strength: ending exactly at the bar's divider left a
+                // black hairline (the blur renders at reduced scale, so its
+                // edge row can come out empty). The visible ramp is unchanged.
                 VariableBlur(direction: .up)
+                    .blurStartingInset(.absolute(position: PagedMetrics.blurBleed))
+                    .dimmingStartingInset(.absolute(position: PagedMetrics.blurBleed))
                     .passesTouchesThrough(true)
-                    .frame(height: PagedMetrics.dotsRowHeight + PagedMetrics.dotsFadeHeight)
+                    .frame(height: PagedMetrics.dotsRowHeight + PagedMetrics.dotsFadeHeight + PagedMetrics.blurBleed)
+                    .offset(y: PagedMetrics.blurBleed)
             }
     }
 
@@ -180,6 +187,9 @@ private enum PagedMetrics {
     static var dotsRowHeight: CGFloat { dotSize + dotsVerticalPadding * 2 }
     /// How far above the dots row the blur fades in from clear.
     static let dotsFadeHeight: CGFloat = 20
+    /// How far the dots blur continues under the bottom bar: more than the
+    /// bar plus home indicator, so its bottom edge is always off-screen.
+    static let blurBleed: CGFloat = 120
 }
 
 /// A label row above the page's card(s) (block type, "Warm-up"), then a
