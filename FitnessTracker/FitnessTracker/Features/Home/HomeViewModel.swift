@@ -47,6 +47,10 @@ final class HomeViewModel {
         let weekNumber: Int
         let dayNumber: Int
         let scheduledDate: CalendarDay
+
+        func isDay(_ userProgramId: String, _ weekNumber: Int, _ dayNumber: Int) -> Bool {
+            self.userProgramId == userProgramId && self.weekNumber == weekNumber && self.dayNumber == dayNumber
+        }
     }
 
     /// Bumped by every schedule refresh after a mutation. A `load()` whose
@@ -338,20 +342,33 @@ final class HomeViewModel {
     func schedule(weekNumber: Int, dayNumber: Int) async {
         guard let userProgramId = activeProgram?.id else { return }
         scheduleError = nil
+        // One put-back record at a time: while one is pending, only its own
+        // day may be scheduled (that is itself a recovery). Moving another
+        // day could fail the same way and overwrite the record.
+        if let pendingRestore, !pendingRestore.isDay(userProgramId, weekNumber, dayNumber) {
+            scheduleError = "Put Week \(pendingRestore.weekNumber) · Day \(pendingRestore.dayNumber) back first."
+            return
+        }
         let target = CalendarDay(selectedDate, in: calendar)
         let existing = schedule(forWeek: weekNumber, day: dayNumber)
         if existing?.scheduledDate == target { return }
         do {
             if let existing {
                 try await repository.unscheduleWorkout(id: existing.id)
+                applyConfirmed { $0.removeAll { $0.id == existing.id } }
             }
             do {
-                try await repository.scheduleWorkout(
+                let created = try await repository.scheduleWorkout(
                     userProgramId: userProgramId,
                     weekNumber: weekNumber,
                     dayNumber: dayNumber,
                     scheduledDate: target
                 )
+                applyConfirmed { $0.append(created) }
+                if pendingRestore?.isDay(userProgramId, weekNumber, dayNumber) == true {
+                    pendingRestore = nil
+                    restoreError = nil
+                }
             } catch {
                 if let existing {
                     let original = PendingRestore(
@@ -387,14 +404,18 @@ final class HomeViewModel {
     /// Re-POSTs `original`; clears the recovery state only on success.
     private func restore(_ original: PendingRestore) async {
         do {
-            try await repository.scheduleWorkout(
+            let restored = try await repository.scheduleWorkout(
                 userProgramId: original.userProgramId,
                 weekNumber: original.weekNumber,
                 dayNumber: original.dayNumber,
                 scheduledDate: original.scheduledDate
             )
-            pendingRestore = nil
-            restoreError = nil
+            applyConfirmed { $0.append(restored) }
+            // Only this record: a different one may have been set meanwhile.
+            if pendingRestore == original {
+                pendingRestore = nil
+                restoreError = nil
+            }
         } catch {
             Logger.data.error("restore after failed move failed: \(error)")
             restoreError = "Week \(original.weekNumber) · Day \(original.dayNumber) was taken off "
@@ -412,10 +433,11 @@ final class HomeViewModel {
     func scheduleStandalone(workoutId: String) async {
         scheduleError = nil
         do {
-            try await repository.scheduleStandaloneWorkout(
+            let created = try await repository.scheduleStandaloneWorkout(
                 id: workoutId,
                 scheduledDate: CalendarDay(selectedDate, in: calendar)
             )
+            applyConfirmed { $0.append(created) }
             await refreshScheduled()
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
@@ -432,6 +454,7 @@ final class HomeViewModel {
         defer { isUnscheduling = false }
         do {
             try await repository.unscheduleWorkout(id: scheduled.id)
+            applyConfirmed { $0.removeAll { $0.id == scheduled.id } }
             await refreshScheduled()
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
@@ -533,6 +556,15 @@ final class HomeViewModel {
             cursor = (lastCompletedAt, last.id)
         }
         return accumulated
+    }
+
+    /// Reflects a write the server confirmed, before (and regardless of) the
+    /// follow-up refresh: if that GET fails the list is still right, and
+    /// pull-to-refresh is a refresh-only retry. Bumps `scheduleRevision` so an
+    /// in-flight `load()` can't publish a pre-write list over it.
+    private func applyConfirmed(_ change: (inout [ScheduledWorkoutDTO]) -> Void) {
+        scheduleRevision += 1
+        change(&scheduledWorkouts)
     }
 
     private func refreshScheduled() async {

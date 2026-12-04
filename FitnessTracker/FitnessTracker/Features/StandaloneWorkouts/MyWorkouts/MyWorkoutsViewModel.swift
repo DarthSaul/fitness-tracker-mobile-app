@@ -68,20 +68,31 @@ final class MyWorkoutsViewModel {
 
     // MARK: - Load
 
+    /// Bumped by every `load()`. Loads overlap (reappear, pull-to-refresh,
+    /// after create), and an older one finishing last must not publish.
+    private var loadGeneration = 0
+
     func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        var isCurrent: Bool { generation == loadGeneration }
+
         isLoading = true
         loadError = nil
         defer {
-            isLoading = false
+            // A superseded load leaves the spinner to the newer one.
+            if isCurrent { isLoading = false }
             hasLoadedOnce = true
         }
         do {
             let fetched = try await repository.fetchMyWorkouts()
+            guard isCurrent else { return }
             workouts = fetched.filter { !deletedIds.contains($0.id) }
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {
             Logger.data.error("MyWorkoutsViewModel.load failed: \(error)")
+            guard isCurrent else { return }
             loadError = error
         }
     }

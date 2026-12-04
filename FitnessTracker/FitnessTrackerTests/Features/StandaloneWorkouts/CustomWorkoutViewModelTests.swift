@@ -296,4 +296,57 @@ struct CustomWorkoutViewModelTests {
         #expect(vm.workouts.map(\.id) == ["cw2"])
         #expect(!vm.isLoading)
     }
+
+    @Test("an older load finishing last doesn't overwrite a newer one")
+    func supersededLoadIsDiscarded() async {
+        let client = MockAPIClient()
+        client.stub(.getMyStandaloneWorkouts, response: [makeSummary(id: "cw1", name: "Old")])
+        let vm = MyWorkoutsViewModel(repository: StandaloneWorkoutRepository(apiClient: client), sessionManager: makeSessionManager())
+
+        client.holdNextResponse(for: .getMyStandaloneWorkouts)
+        let slowLoad = Task { await vm.load() }
+        while !client.isHolding(.getMyStandaloneWorkouts) { await Task.yield() }
+
+        client.stub(.getMyStandaloneWorkouts, response: [makeSummary(id: "cw2", name: "New")])
+        await vm.load()
+        #expect(vm.workouts.map(\.id) == ["cw2"])
+
+        client.release(.getMyStandaloneWorkouts)
+        await slowLoad.value
+
+        #expect(vm.workouts.map(\.id) == ["cw2"])
+        #expect(!vm.isLoading)
+    }
+
+    @Test("a workout deleted on the detail screen stays gone despite a stale list load")
+    func detailDeleteBeatsStaleListLoad() async {
+        let client = MockAPIClient()
+        client.stub(.getMyStandaloneWorkouts, response: [
+            makeSummary(id: "cw1", name: "Push Day"), makeSummary(id: "cw2", name: "Legs")
+        ])
+        client.stub(.deleteStandaloneWorkout(id: "cw1"), response: DeleteStandaloneWorkoutResponseDTO(success: true, archived: false))
+        let list = MyWorkoutsViewModel(repository: StandaloneWorkoutRepository(apiClient: client), sessionManager: makeSessionManager())
+        let detail = StandaloneWorkoutDetailViewModel(
+            workoutId: "cw1",
+            repository: StandaloneWorkoutRepository(apiClient: client),
+            workoutRepository: WorkoutRepository(apiClient: client),
+            sessionManager: makeSessionManager()
+        )
+
+        // A list load resolved before the delete, still in flight.
+        client.holdNextResponse(for: .getMyStandaloneWorkouts)
+        let staleLoad = Task { await list.load() }
+        while !client.isHolding(.getMyStandaloneWorkouts) { await Task.yield() }
+
+        #expect(await detail.delete())
+        // Popping back to the list reloads it.
+        client.stub(.getMyStandaloneWorkouts, response: [makeSummary(id: "cw2", name: "Legs")])
+        await list.load()
+
+        client.release(.getMyStandaloneWorkouts)
+        await staleLoad.value
+
+        #expect(list.workouts.map(\.id) == ["cw2"])
+        #expect(!list.isLoading)
+    }
 }
