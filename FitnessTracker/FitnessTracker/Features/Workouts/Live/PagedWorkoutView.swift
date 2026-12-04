@@ -1,3 +1,5 @@
+import BlurSwiftUI
+import BlurUIKit
 import SwiftUI
 
 /// Page indexing for the "One at a time" layout: an optional warm-up page
@@ -97,14 +99,29 @@ struct PagedWorkoutView<ExerciseContent: View, FinishContent: View>: View {
         }
     }
 
-    /// Dots on a blurred (material) strip, so cards scrolling underneath
-    /// soften rather than collide with them. Sits 2pt below center by design.
+    /// Dots over a progressive blur rising from the bottom edge, so cards
+    /// scrolling underneath dissolve rather than collide with them: the
+    /// bottom-edge twin of the tab roots' top-edge blur (`ScrollingTitleChrome`).
+    /// It reaches `dotsFadeHeight` above the row so the ramp has room, and
+    /// has no tint of its own, so with nothing behind it there's no bar.
+    /// Sits 2pt below center by design.
     private var dotsRow: some View {
         BlockProgressDots(viewModel: viewModel, pages: pages, currentPage: currentPage)
             .padding(.top, PagedMetrics.dotsVerticalPadding + PagedMetrics.dotsNudgeDown)
             .padding(.bottom, PagedMetrics.dotsVerticalPadding - PagedMetrics.dotsNudgeDown)
             .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            .background(alignment: .bottom) {
+                // Bleeds `blurBleed` below the row, under the bottom bar, at
+                // full strength: ending exactly at the bar's divider left a
+                // black hairline (the blur renders at reduced scale, so its
+                // edge row can come out empty). The visible ramp is unchanged.
+                VariableBlur(direction: .up)
+                    .blurStartingInset(.absolute(position: PagedMetrics.blurBleed))
+                    .dimmingStartingInset(.absolute(position: PagedMetrics.blurBleed))
+                    .passesTouchesThrough(true)
+                    .frame(height: PagedMetrics.dotsRowHeight + PagedMetrics.dotsFadeHeight + PagedMetrics.blurBleed)
+                    .offset(y: PagedMetrics.blurBleed)
+            }
     }
 
     private var pager: some View {
@@ -168,6 +185,11 @@ private enum PagedMetrics {
     /// unchanged).
     static let dotsNudgeDown: CGFloat = 2
     static var dotsRowHeight: CGFloat { dotSize + dotsVerticalPadding * 2 }
+    /// How far above the dots row the blur fades in from clear.
+    static let dotsFadeHeight: CGFloat = 20
+    /// How far the dots blur continues under the bottom bar: more than the
+    /// bar plus home indicator, so its bottom edge is always off-screen.
+    static let blurBleed: CGFloat = 120
 }
 
 /// A label row above the page's card(s) (block type, "Warm-up"), then a
@@ -407,14 +429,7 @@ struct SupersetLabelBadge: View {
     let label: String
     var isDone: Bool = false
 
-    /// Gold/amber, a touch deeper in light mode so it holds contrast on white.
-    private static let amber = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1.0, green: 0.76, blue: 0.28, alpha: 1)
-            : UIColor(red: 0.78, green: 0.53, blue: 0.0, alpha: 1)
-    })
-
-    private var tint: Color { isDone ? .green : Self.amber }
+    private var tint: Color { isDone ? .green : .amberAccent }
 
     var body: some View {
         Text(label)

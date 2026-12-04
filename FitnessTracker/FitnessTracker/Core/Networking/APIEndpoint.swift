@@ -51,7 +51,9 @@ enum APIEndpoint {
     case completeProgram(userProgramId: String)
 
     // Scheduled Workouts
-    case getScheduledWorkouts(userProgramId: String, from: Date?, to: Date?)
+    /// `userProgramId` nil is the calendar form: every row of both kinds,
+    /// with `standaloneWorkout` labels.
+    case getScheduledWorkouts(userProgramId: String?, from: Date?, to: Date?)
     case scheduleWorkout(ScheduleWorkoutBody)
     case unscheduleWorkout(id: String)
 
@@ -88,6 +90,11 @@ enum APIEndpoint {
     // Standalone workouts (catalog)
     case getStandaloneWorkouts(category: String?)
     case getStandaloneWorkout(id: String)
+    // Custom workouts ("My Workouts"), docs/API_CONTRACT_CUSTOM_WORKOUTS.md
+    case getMyStandaloneWorkouts
+    case createStandaloneWorkout(CustomWorkoutBody)
+    case replaceStandaloneWorkout(id: String, body: CustomWorkoutBody)
+    case deleteStandaloneWorkout(id: String)
 
     // Standalone workout sessions
     case createStandaloneSession(CreateStandaloneSessionBody)
@@ -235,6 +242,10 @@ extension APIEndpoint {
         // Standalone workouts
         case .getStandaloneWorkouts: return "/api/standalone-workouts"
         case .getStandaloneWorkout(let id): return "/api/standalone-workouts/\(id)"
+        case .getMyStandaloneWorkouts: return "/api/standalone-workouts/mine"
+        case .createStandaloneWorkout: return "/api/standalone-workouts"
+        case .replaceStandaloneWorkout(let id, _): return "/api/standalone-workouts/\(id)"
+        case .deleteStandaloneWorkout(let id): return "/api/standalone-workouts/\(id)"
         case .createStandaloneSession: return "/api/standalone-workout-sessions"
         case .getActiveStandaloneSessions: return "/api/standalone-workout-sessions/active"
         case .getStandaloneSession(let id): return "/api/standalone-workout-sessions/\(id)"
@@ -321,6 +332,7 @@ extension APIEndpoint {
              .getScheduledWorkouts,
              .getActiveWorkout, .getHistory, .getHistoryDates, .getWorkout,
              .getStandaloneWorkouts, .getStandaloneWorkout,
+             .getMyStandaloneWorkouts,
              .getActiveStandaloneSessions, .getStandaloneSession,
              .getExercises, .getCoreExercises, .getExerciseNotes, .getExerciseInfo,
              .getDashboard, .getAnalyticsExercises, .getAnalyticsExercise,
@@ -337,6 +349,7 @@ extension APIEndpoint {
              .saveProgram,
              .scheduleWorkout,
              .createWorkout, .recordSet, .addExtraSet, .swapExercise, .addAdHocSet,
+             .createStandaloneWorkout,
              .createStandaloneSession, .recordStandaloneSet,
              .registerDevice,
              .createFeedback,
@@ -355,12 +368,14 @@ extension APIEndpoint {
              .updateNotification, .updateNotificationPreferences:
             return .patch
 
-        case .updateExerciseNotes, .saveCoreWorkout,
+        case .replaceStandaloneWorkout,
+             .updateExerciseNotes, .saveCoreWorkout,
              .addReaction:
             return .put
 
         case .unsaveProgram, .unscheduleWorkout,
              .abandonWorkout, .deleteSet, .deleteExtraSet, .deleteCoreWorkout,
+             .deleteStandaloneWorkout,
              .deleteStandaloneSet, .abandonStandaloneSession,
              .unregisterDevice, .deleteAccount,
              .unfollow, .removeFollower, .deleteFollowRequest,
@@ -393,6 +408,8 @@ extension APIEndpoint {
         case .addAdHocSet(_, let b): return b
         case .saveCoreWorkout(_, let b): return b
         case .completeCoreWorkout(_, let b): return b
+        case .createStandaloneWorkout(let b): return b
+        case .replaceStandaloneWorkout(_, let b): return b
         case .createStandaloneSession(let b): return b
         case .recordStandaloneSet(_, let b): return b
         case .updateStandaloneSet(_, _, let b): return b
@@ -429,14 +446,17 @@ extension APIEndpoint {
             return [URLQueryItem(name: "search", value: search)]
 
         case .getScheduledWorkouts(let userProgramId, let from, let to):
-            var items = [URLQueryItem(name: "userProgramId", value: userProgramId)]
+            var items: [URLQueryItem] = []
+            if let userProgramId {
+                items.append(URLQueryItem(name: "userProgramId", value: userProgramId))
+            }
             if let from {
                 items.append(URLQueryItem(name: "from", value: APIEndpoint.iso8601String(from)))
             }
             if let to {
                 items.append(URLQueryItem(name: "to", value: APIEndpoint.iso8601String(to)))
             }
-            return items
+            return items.isEmpty ? nil : items
 
         case .getDashboard(let timeZone):
             guard let timeZone else { return nil }
@@ -578,10 +598,15 @@ nonisolated struct SaveProgramBody: Encodable, Sendable {
     let programId: String
 }
 
+/// POST /api/scheduled-workouts: exactly one kind, a program day
+/// (`userProgramId` + `weekNumber` + `dayNumber`) or `standaloneWorkoutId`.
+/// Nil fields are omitted, not sent as null: the server 400s a standalone body
+/// that carries any program-day key at all.
 nonisolated struct ScheduleWorkoutBody: Encodable, Sendable {
-    let userProgramId: String
-    let weekNumber: Int
-    let dayNumber: Int
+    var userProgramId: String? = nil
+    var weekNumber: Int? = nil
+    var dayNumber: Int? = nil
+    var standaloneWorkoutId: String? = nil
     /// Sent as `"yyyy-MM-dd"`, the local day the user picked.
     let scheduledDate: CalendarDay
 }
@@ -656,6 +681,37 @@ nonisolated struct CompleteCoreWorkoutBody: Encodable, Sendable {
 /// POST /api/standalone-workout-sessions.
 nonisolated struct CreateStandaloneSessionBody: Encodable, Sendable {
     let standaloneWorkoutId: String
+}
+
+/// POST /api/standalone-workouts (create) and PUT /api/standalone-workouts/:id
+/// (replace) for custom workouts. Order and set numbers come from array
+/// position, so neither is sent; nil optionals are omitted from the JSON.
+/// Limits: name 1–100 chars, 1–20 groups, 1–10 exercises per group, 1–20 sets
+/// per exercise.
+nonisolated struct CustomWorkoutBody: Encodable, Sendable, Equatable {
+    let name: String
+    let description: String?
+    let groups: [Group]
+
+    nonisolated struct Group: Encodable, Sendable, Equatable {
+        let type: ExerciseGroupType
+        let label: String?
+        let restSeconds: Int?
+        let exercises: [Exercise]
+    }
+
+    nonisolated struct Exercise: Encodable, Sendable, Equatable {
+        let exerciseId: String
+        let sets: [WorkoutSet]
+    }
+
+    nonisolated struct WorkoutSet: Encodable, Sendable, Equatable {
+        let reps: Int?
+        let weight: Double?
+        let rpe: Double?
+        let effortTarget: String?
+        let notes: String?
+    }
 }
 
 /// POST /api/standalone-workout-sessions/:id/sets. The server requires

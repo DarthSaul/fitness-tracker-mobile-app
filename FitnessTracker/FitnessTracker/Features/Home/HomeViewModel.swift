@@ -36,6 +36,26 @@ final class HomeViewModel {
     var startConflictError: String?
     var isStartingWorkout = false
     var isUnscheduling = false
+    /// A program day taken off its date by a move whose new date then failed,
+    /// and whose put-back failed too. Kept until `retryRestore()` succeeds.
+    private(set) var pendingRestore: PendingRestore?
+    /// Reports `pendingRestore`, separate from the target date's `scheduleError`.
+    private(set) var restoreError: String?
+
+    struct PendingRestore: Equatable {
+        let userProgramId: String
+        let weekNumber: Int
+        let dayNumber: Int
+        let scheduledDate: CalendarDay
+
+        func isDay(_ userProgramId: String, _ weekNumber: Int, _ dayNumber: Int) -> Bool {
+            self.userProgramId == userProgramId && self.weekNumber == weekNumber && self.dayNumber == dayNumber
+        }
+    }
+
+    /// Bumped by every schedule refresh after a mutation. A `load()` whose
+    /// schedule request started before one must not publish over it.
+    private var scheduleRevision = 0
 
     // MARK: - Dependencies
     private let repository: HomeRepository
@@ -106,8 +126,8 @@ final class HomeViewModel {
     /// first three for its preview list and uses the full count to render
     /// "+N more" — keep returning the full list rather than pre-slicing here.
     var nextWorkoutExerciseNames: [String] {
-        guard let day = nextWorkoutDay else { return [] }
-        return day.exerciseGroups.flatMap { $0.exercises.map { $0.exercise.name } }
+        guard let activeProgram else { return [] }
+        return exerciseNames(forWeek: activeProgram.currentWeek, day: activeProgram.currentDay)
     }
 
     var isViewingToday: Bool {
@@ -140,15 +160,59 @@ final class HomeViewModel {
         }
     }
 
-    /// Schedule (if any) for the selected non-today date.
-    var scheduledForSelectedDate: ScheduledWorkoutDTO? {
+    /// Everything scheduled on the selected date, program day first: at most
+    /// one of each kind (a program day and a standalone can share a date).
+    var scheduledForSelectedDate: [ScheduledWorkoutDTO] {
         let day = CalendarDay(selectedDate, in: calendar)
-        return scheduledWorkouts.first { $0.scheduledDate == day }
+        return scheduledWorkouts
+            .filter { $0.scheduledDate == day }
+            .sorted { !$0.isStandalone && $1.isStandalone }
+    }
+
+    /// A date holds at most one program day (of the active run) and one
+    /// standalone workout; these say which can still be added to the selected date.
+    var canScheduleProgramDayOnSelectedDate: Bool {
+        hasActiveProgram && !scheduledForSelectedDate.contains { !$0.isStandalone }
+    }
+
+    var canScheduleStandaloneOnSelectedDate: Bool {
+        !scheduledForSelectedDate.contains(where: \.isStandalone)
     }
 
     /// Returns the schedule (if any) for a given week/day in the active program.
     func schedule(forWeek weekNumber: Int, day dayNumber: Int) -> ScheduledWorkoutDTO? {
-        scheduledWorkouts.first { $0.weekNumber == weekNumber && $0.dayNumber == dayNumber }
+        scheduledWorkouts.first { !$0.isStandalone && $0.weekNumber == weekNumber && $0.dayNumber == dayNumber }
+    }
+
+    /// Whether the active run has completed this day. Only completed days are
+    /// off-limits for scheduling; a scheduled-but-missed day can move.
+    func isDayCompleted(week weekNumber: Int, day dayNumber: Int) -> Bool {
+        sessions.contains { $0.weekNumber == weekNumber && $0.dayNumber == dayNumber && $0.status == .completed }
+    }
+
+    /// Exercise names of an active-program day, in order, for card previews.
+    func exerciseNames(forWeek weekNumber: Int, day dayNumber: Int) -> [String] {
+        guard let activeProgram else { return [] }
+        let week = activeProgram.program.weeks.first { $0.weekNumber == weekNumber }
+        guard let day = week?.days.first(where: { $0.dayNumber == dayNumber }) else { return [] }
+        return day.exerciseGroups.flatMap { $0.exercises.map { $0.exercise.name } }
+    }
+
+    /// Exercise names of scheduled standalone workouts, by workout id, loaded
+    /// on demand (the schedule embed carries only a label).
+    private(set) var standaloneExerciseNames: [String: [String]] = [:]
+
+    func loadStandaloneExerciseNames(workoutId: String) async {
+        guard standaloneExerciseNames[workoutId] == nil else { return }
+        do {
+            let workout = try await standaloneRepository.fetchWorkout(id: workoutId)
+            standaloneExerciseNames[workoutId] = workout.groups
+                .sorted { $0.order < $1.order }
+                .flatMap { $0.exercises.sorted { $0.order < $1.order }.map(\.exercise.name) }
+        } catch {
+            // The card just shows no preview.
+            Logger.data.error("Failed to load standalone workout \(workoutId): \(error)")
+        }
     }
 
     /// Day-string keys ("yyyy-MM-dd") used by the calendar strip to mark dates that have schedules.
@@ -236,27 +300,31 @@ final class HomeViewModel {
             }
             guard isCurrent else { return }
 
-            // Scheduled workouts depend on having an active program — fetch in a
-            // second pass once we know the userProgramId.
-            if let userProgramId = program?.id {
-                do {
-                    let scheduled = try await repository.fetchScheduledWorkouts(userProgramId: userProgramId)
-                    guard isCurrent else { return }
-                    self.scheduledWorkouts = scheduled
-                } catch let apiError as APIError where apiError == .unauthorized {
-                    await sessionManager.signOut()
-                    return
-                } catch {
-                    guard isCurrent else { return }
-                    // Surface the failure to the user but keep the rest of the
-                    // dashboard usable — the active program / workout / sessions
-                    // we just loaded are still valid; only the schedule list is missing.
-                    Logger.data.error("Failed to fetch scheduled workouts: \(error)")
-                    self.scheduledWorkouts = []
-                    self.loadError = error
+            // Second pass, once the run is known: the calendar form returns
+            // every run's days, and only the active run's belong on Home.
+            // Standalone rows need no program, so this runs without one too.
+            let revision = scheduleRevision
+            do {
+                let scheduled = try await repository.fetchScheduledWorkouts()
+                guard isCurrent else { return }
+                // A mutation refreshed the schedule while this was in flight;
+                // its list is newer. Skip only this assignment.
+                if revision == scheduleRevision {
+                    self.scheduledWorkouts = Self.visibleSchedule(scheduled, activeRunId: program?.id)
                 }
-            } else {
-                self.scheduledWorkouts = []
+            } catch let apiError as APIError where apiError == .unauthorized {
+                await sessionManager.signOut()
+                return
+            } catch {
+                guard isCurrent else { return }
+                // Surface the failure to the user but keep the rest of the
+                // dashboard usable — the active program / workout / sessions
+                // we just loaded are still valid; only the schedule list is missing.
+                Logger.data.error("Failed to fetch scheduled workouts: \(error)")
+                // A confirmed write since this request started is newer
+                // than "nothing loaded": keep it, but still report the failure.
+                if revision == scheduleRevision { self.scheduledWorkouts = [] }
+                self.loadError = error
             }
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
@@ -269,32 +337,129 @@ final class HomeViewModel {
 
     // MARK: - Schedule / Unschedule
 
+    /// Schedules an active-run day on the selected date. A run holds each day
+    /// once, so a day already on another date (say, a missed one) moves here:
+    /// DELETE then POST, as the contract prescribes. If the POST fails, the
+    /// day is put back on its old date rather than lost.
     func schedule(weekNumber: Int, dayNumber: Int) async {
         guard let userProgramId = activeProgram?.id else { return }
         scheduleError = nil
+        let target = CalendarDay(selectedDate, in: calendar)
+        let existing = schedule(forWeek: weekNumber, day: dayNumber)
+        if existing?.scheduledDate == target { return }
+        // One put-back record at a time. Only a move (an existing row to
+        // DELETE) can create one, so while a record is pending, moves of any
+        // other day, in any run, wait for it. Fresh schedules, and the pending
+        // day itself (a recovery in its own right), go ahead.
+        if let pendingRestore, existing != nil, !pendingRestore.isDay(userProgramId, weekNumber, dayNumber) {
+            scheduleError = "Put Week \(pendingRestore.weekNumber) · Day \(pendingRestore.dayNumber) back first."
+            return
+        }
         do {
-            _ = try await repository.scheduleWorkout(
-                userProgramId: userProgramId,
-                weekNumber: weekNumber,
-                dayNumber: dayNumber,
-                scheduledDate: CalendarDay(selectedDate, in: calendar)
-            )
+            if let existing {
+                try await repository.unscheduleWorkout(id: existing.id)
+                applyConfirmed { $0.removeAll { $0.id == existing.id } }
+            }
+            do {
+                let created = try await repository.scheduleWorkout(
+                    userProgramId: userProgramId,
+                    weekNumber: weekNumber,
+                    dayNumber: dayNumber,
+                    scheduledDate: target
+                )
+                applyConfirmed { $0 += self.visibleRows([created]) }
+                if pendingRestore?.isDay(userProgramId, weekNumber, dayNumber) == true {
+                    pendingRestore = nil
+                    restoreError = nil
+                }
+            } catch {
+                if let existing {
+                    let original = PendingRestore(
+                        userProgramId: userProgramId,
+                        weekNumber: weekNumber,
+                        dayNumber: dayNumber,
+                        scheduledDate: existing.scheduledDate
+                    )
+                    // Held until the put-back succeeds, so a failure leaves
+                    // something to retry rather than a silently lost day.
+                    pendingRestore = original
+                    await restore(original)
+                }
+                throw error
+            }
             await refreshScheduled()
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {
             Logger.data.error("schedule failed: \(error)")
             scheduleError = error.localizedDescription
+            await refreshScheduled()
         }
     }
 
-    func unscheduleSelected() async {
-        guard let scheduled = scheduledForSelectedDate, !isUnscheduling else { return }
+    /// Retries putting back a day a failed move took off its date.
+    func retryRestore() async {
+        guard let pendingRestore else { return }
+        await restore(pendingRestore)
+        if self.pendingRestore == nil { await refreshScheduled() }
+    }
+
+    /// Re-POSTs `original`; clears the recovery state only on success.
+    private func restore(_ original: PendingRestore) async {
+        do {
+            let restored = try await repository.scheduleWorkout(
+                userProgramId: original.userProgramId,
+                weekNumber: original.weekNumber,
+                dayNumber: original.dayNumber,
+                scheduledDate: original.scheduledDate
+            )
+            applyConfirmed { $0 += self.visibleRows([restored]) }
+            // Only this record: a different one may have been set meanwhile.
+            if pendingRestore == original {
+                pendingRestore = nil
+                restoreError = nil
+            }
+        } catch {
+            Logger.data.error("restore after failed move failed: \(error)")
+            // A concurrent retry may already have restored this record.
+            guard pendingRestore == original else { return }
+            restoreError = "Week \(original.weekNumber) · Day \(original.dayNumber) was taken off "
+                + "\(Self.displayDate(original.scheduledDate, calendar: calendar)) and couldn't be put back."
+        }
+    }
+
+    /// "Thu, Dec 3".
+    static func displayDate(_ day: CalendarDay, calendar: Calendar = .current) -> String {
+        let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
+        return date?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) ?? day.key
+    }
+
+    /// Schedules a standalone workout (curated or custom) on the selected date.
+    func scheduleStandalone(workoutId: String) async {
+        scheduleError = nil
+        do {
+            let created = try await repository.scheduleStandaloneWorkout(
+                id: workoutId,
+                scheduledDate: CalendarDay(selectedDate, in: calendar)
+            )
+            applyConfirmed { $0 += self.visibleRows([created]) }
+            await refreshScheduled()
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+        } catch {
+            Logger.data.error("scheduleStandalone failed: \(error)")
+            scheduleError = error.localizedDescription
+        }
+    }
+
+    func unschedule(_ scheduled: ScheduledWorkoutDTO) async {
+        guard !isUnscheduling else { return }
         isUnscheduling = true
         scheduleError = nil
         defer { isUnscheduling = false }
         do {
             try await repository.unscheduleWorkout(id: scheduled.id)
+            applyConfirmed { $0.removeAll { $0.id == scheduled.id } }
             await refreshScheduled()
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
@@ -398,12 +563,40 @@ final class HomeViewModel {
         return accumulated
     }
 
+    /// Reflects a write the server confirmed, before (and regardless of) the
+    /// follow-up refresh: if that GET fails the list is still right, and
+    /// pull-to-refresh is a refresh-only retry. Bumps `scheduleRevision` so an
+    /// in-flight `load()` can't publish a pre-write list over it.
+    private func applyConfirmed(_ change: (inout [ScheduledWorkoutDTO]) -> Void) {
+        scheduleRevision += 1
+        change(&scheduledWorkouts)
+    }
+
+    /// `rows` filtered for Home as it stands now: a program-day POST that
+    /// lands after the active run changed belongs to the old run.
+    private func visibleRows(_ rows: [ScheduledWorkoutDTO]) -> [ScheduledWorkoutDTO] {
+        Self.visibleSchedule(rows, activeRunId: activeProgram?.id)
+    }
+
     private func refreshScheduled() async {
-        guard let userProgramId = activeProgram?.id else { return }
+        scheduleRevision += 1
+        let revision = scheduleRevision
         do {
-            scheduledWorkouts = try await repository.fetchScheduledWorkouts(userProgramId: userProgramId)
+            let scheduled = try await repository.fetchScheduledWorkouts()
+            // A later refresh supersedes this one.
+            guard revision == scheduleRevision else { return }
+            scheduledWorkouts = Self.visibleSchedule(scheduled, activeRunId: activeProgram?.id)
         } catch {
             Logger.data.error("Failed to refresh scheduled workouts: \(error)")
+        }
+    }
+
+    /// Standalone rows, plus program days of the active run only. Days left
+    /// on a paused run would otherwise show up unlabelled, and could clash
+    /// with the active run's days in `schedule(forWeek:day:)`.
+    static func visibleSchedule(_ rows: [ScheduledWorkoutDTO], activeRunId: String?) -> [ScheduledWorkoutDTO] {
+        rows.filter { row in
+            row.isStandalone || (activeRunId != nil && row.userProgramId == activeRunId)
         }
     }
 

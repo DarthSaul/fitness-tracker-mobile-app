@@ -160,12 +160,18 @@ struct WorkoutShareEmbed: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(workout.programName == nil ? "Completed a workout" : "Completed a workout from")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                Text(workout.programName ?? "On Demand")
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(2)
+                if let sourceName = workout.sourceName {
+                    Text("Completed a workout from")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Text(sourceName)
+                        .font(.system(size: 17, weight: .semibold))
+                        .lineLimit(2)
+                } else {
+                    // Custom workouts: nothing is named (ADR 001).
+                    Text("Completed a workout")
+                        .font(.system(size: 17, weight: .semibold))
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)

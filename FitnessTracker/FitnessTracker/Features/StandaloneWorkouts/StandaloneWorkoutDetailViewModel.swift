@@ -30,12 +30,16 @@ final class StandaloneWorkoutDetailViewModel {
     }
 
     // MARK: - State
-    let workoutId: String
+    /// Mutable because editing a custom workout that has history replaces it
+    /// with a new id (`applyEdited`).
+    private(set) var workoutId: String
     var workout: StandaloneWorkoutDetailDTO?
     var isLoading = false
     var loadError: Error?
     var isStarting = false
     var actionError: String?
+    /// A failed delete of a custom workout, shown as an error alert.
+    var deleteError: String?
     /// In-progress session for THIS workout → the CTA flips to "Resume workout".
     private(set) var activeSessionForThisWorkout: StandaloneSessionListItemDTO?
     /// Non-nil when a start attempt was blocked by another in-progress workout.
@@ -97,13 +101,58 @@ final class StandaloneWorkoutDetailViewModel {
         }
     }
 
+    // MARK: - Custom workouts (edit / delete)
+
+    /// Edit and Delete are offered only on the caller's own workouts.
+    var isCustom: Bool { workout?.isCustom ?? false }
+
+    /// Builder pre-filled with the loaded workout, for the Edit sheet.
+    func makeBuilderViewModel() -> WorkoutBuilderViewModel {
+        WorkoutBuilderViewModel(editing: workout, repository: repository, sessionManager: sessionManager)
+    }
+
+    /// Adopts the PUT response. Its id may differ from the one sent (the old
+    /// version was archived because it had history), so follow it.
+    func applyEdited(_ edited: StandaloneWorkoutDetailDTO) async {
+        workout = edited
+        if edited.id != workoutId {
+            // The cached session (if any) was the old version's.
+            activeSessionForThisWorkout = nil
+        }
+        workoutId = edited.id
+        await refreshActiveSession()
+    }
+
+    /// Deletes (or archives, if it has history) this custom workout. Returns
+    /// true on success so the view can pop; sets `deleteError` otherwise.
+    func delete() async -> Bool {
+        do {
+            try await repository.deleteWorkout(id: workoutId)
+            return true
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+        } catch {
+            // 404: already gone (deleted elsewhere), which is what the user
+            // asked for. Close the screen rather than show a message about
+            // refreshing a list that isn't here.
+            if case .notFound = APIFailure(error) { return true }
+            Logger.data.error("StandaloneWorkoutDetailViewModel.delete failed: \(error)")
+            deleteError = MyWorkoutsViewModel.deleteErrorMessage(for: error)
+        }
+        return false
+    }
+
     // MARK: - Start / resume
 
     /// CTA tap. Returns the session id to present, or nil when blocked (the
     /// view shows the blocker alert) or on error (`actionError` set).
     func startOrResume() async -> String? {
         guard !isStarting else { return nil }
-        if let existing = activeSessionForThisWorkout { return existing.id }
+        // Resume only a session of this workout: the id can change under an
+        // edit, and a stale cache must not resume another workout's session.
+        if let existing = activeSessionForThisWorkout, existing.standaloneWorkoutId == workoutId {
+            return existing.id
+        }
 
         isStarting = true
         actionError = nil

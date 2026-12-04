@@ -6,6 +6,10 @@ import SwiftUI
 struct StandaloneWorkoutDetailView: View {
     @State private var viewModel: StandaloneWorkoutDetailViewModel
     @Environment(LiveWorkoutPresentation.self) private var liveWorkout
+    @Environment(\.dismiss) private var dismiss
+    /// Non-nil while the Edit sheet is up (custom workouts only).
+    @State private var builder: WorkoutBuilderViewModel?
+    @State private var isConfirmingDelete = false
 
     init(viewModel: StandaloneWorkoutDetailViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -43,6 +47,47 @@ struct StandaloneWorkoutDetailView: View {
             } message: {
                 Text("You're in the middle of \(viewModel.blocker?.workoutName ?? "another workout"). Complete it or discard it to start this one.")
             }
+            .toolbar {
+                if viewModel.isCustom {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Edit", systemImage: "pencil") { builder = viewModel.makeBuilderViewModel() }
+                            Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("Workout options")
+                    }
+                }
+            }
+            .sheet(item: $builder) { builderViewModel in
+                WorkoutBuilderView(viewModel: builderViewModel) { edited in
+                    Task { await viewModel.applyEdited(edited) }
+                }
+            }
+            .confirmationAlert(
+                "Delete workout?",
+                isPresented: $isConfirmingDelete,
+                message: "This workout will be removed from your workouts. Workouts you've already logged stay in your history.",
+                confirmLabel: "Delete",
+                confirmRole: .destructive
+            ) {
+                Task {
+                    if await viewModel.delete() { dismiss() }
+                }
+            }
+            .alert("Couldn't delete workout", isPresented: deleteErrorBinding) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(viewModel.deleteError ?? "")
+            }
+    }
+
+    private var deleteErrorBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.deleteError != nil },
+            set: { if !$0 { viewModel.deleteError = nil } }
+        )
     }
 
     // MARK: - Content

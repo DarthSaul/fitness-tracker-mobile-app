@@ -27,14 +27,16 @@ final class StandaloneWorkoutListViewModel {
     // MARK: - Derived
 
     /// Catalog grouped by category, preserving the server's ordering
-    /// (category, then order) — no client-side re-sort.
+    /// (category, then order) — no client-side re-sort. Curated rows always
+    /// carry a category; only custom workouts (never listed here) lack one.
     var groupedByCategory: [(category: String, workouts: [StandaloneWorkoutSummaryDTO])] {
         var result: [(category: String, workouts: [StandaloneWorkoutSummaryDTO])] = []
         for workout in workouts {
-            if let lastIndex = result.indices.last, result[lastIndex].category == workout.category {
+            let category = workout.category ?? ""
+            if let lastIndex = result.indices.last, result[lastIndex].category == category {
                 result[lastIndex].workouts.append(workout)
             } else {
-                result.append((category: workout.category, workouts: [workout]))
+                result.append((category: category, workouts: [workout]))
             }
         }
         return result

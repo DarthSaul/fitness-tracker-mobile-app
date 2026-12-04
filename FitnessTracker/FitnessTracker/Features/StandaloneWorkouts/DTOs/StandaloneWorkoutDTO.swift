@@ -2,22 +2,28 @@ import Foundation
 
 /// GET /api/standalone-workouts returns a **raw array** of these (not wrapped),
 /// ordered by category then order. `_count.groups` backs the "N groups" label
-/// on the browse list.
+/// on the browse list. GET /api/standalone-workouts/mine returns the same shape
+/// for the caller's custom workouts ("My Workouts"), where `category`/`order`
+/// are absent and `origin`/`updatedAt` are present.
 nonisolated struct StandaloneWorkoutSummaryDTO: Codable, Sendable, Equatable, Identifiable {
     let id: String
-    let category: String
-    let order: Int
+    /// Null for custom (`origin: USER`) workouts.
+    let category: String?
+    /// Null for custom (`origin: USER`) workouts.
+    let order: Int?
     let name: String?
     let description: String?
     let createdAt: Date
     let count: Count
+    var origin: StandaloneWorkoutOrigin? = nil
+    var updatedAt: Date? = nil
 
     nonisolated struct Count: Codable, Sendable, Equatable {
         let groups: Int
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, category, order, name, description, createdAt
+        case id, category, order, name, description, createdAt, origin, updatedAt
         case count = "_count"
     }
 }
@@ -26,14 +32,33 @@ nonisolated struct StandaloneWorkoutSummaryDTO: Codable, Sendable, Equatable, Id
 /// wrapped), with the full template nesting. Also embedded as `workout` in the
 /// session detail response — note that there the nested `exercise` only carries
 /// `{ id, name, description }` (no media fields), which `ExerciseDTO` matches.
+/// The POST/PUT custom-workout routes respond with this shape too.
 nonisolated struct StandaloneWorkoutDetailDTO: Codable, Sendable, Equatable, Identifiable {
     let id: String
-    let category: String
-    let order: Int
+    /// Null for custom (`origin: USER`) workouts.
+    let category: String?
+    /// Null for custom (`origin: USER`) workouts.
+    let order: Int?
     let name: String?
     let description: String?
     let createdAt: Date
     let groups: [StandaloneWorkoutGroupDTO]
+    var origin: StandaloneWorkoutOrigin? = nil
+}
+
+/// Who authored a standalone workout: `CURATED` is the shared catalog, `USER`
+/// a caller-owned custom workout. `AI` is reserved by the server. Any value
+/// this build doesn't know decodes as `.unknown` instead of failing the row.
+nonisolated enum StandaloneWorkoutOrigin: String, Codable, Sendable, Equatable {
+    case curated = "CURATED"
+    case user = "USER"
+    case ai = "AI"
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = StandaloneWorkoutOrigin(rawValue: raw) ?? .unknown
+    }
 }
 
 nonisolated struct StandaloneWorkoutGroupDTO: Codable, Sendable, Equatable, Identifiable {
@@ -66,21 +91,33 @@ nonisolated struct StandaloneWorkoutSetDTO: Codable, Sendable, Equatable, Identi
     let effortTarget: String?
 }
 
+/// DELETE /api/standalone-workouts/:id. `archived` is true when the workout
+/// had logged sessions: it leaves My Workouts but its history stays intact.
+nonisolated struct DeleteStandaloneWorkoutResponseDTO: Codable, Sendable, Equatable {
+    let success: Bool
+    let archived: Bool
+}
+
 // MARK: - Display name fallback
 
 /// `name` is nullable on the catalog — fall back to "{category} #{order}".
+/// Custom workouts always carry a name but no category/order; if everything is
+/// missing, fall back to a generic "Workout".
 /// Shared by every surface that titles a standalone workout (browse rows,
 /// detail header, live session toolbar, history rows, resume banner).
 /// Nonisolated so the nonisolated DTO extensions below can call it.
-nonisolated func standaloneWorkoutDisplayName(name: String?, category: String, order: Int) -> String {
+nonisolated func standaloneWorkoutDisplayName(name: String?, category: String?, order: Int?) -> String {
     if let name, !name.isEmpty { return name }
-    return "\(category) #\(order)"
+    if let category, let order { return "\(category) #\(order)" }
+    return category ?? "Workout"
 }
 
 extension StandaloneWorkoutSummaryDTO {
     var displayName: String { standaloneWorkoutDisplayName(name: name, category: category, order: order) }
+    var isCustom: Bool { origin == .user }
 }
 
 extension StandaloneWorkoutDetailDTO {
     var displayName: String { standaloneWorkoutDisplayName(name: name, category: category, order: order) }
+    var isCustom: Bool { origin == .user }
 }

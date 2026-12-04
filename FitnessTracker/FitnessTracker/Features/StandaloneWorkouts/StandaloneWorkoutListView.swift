@@ -120,7 +120,7 @@ struct StandaloneWorkoutListView: View {
 
 /// One catalog row: name (with category/order fallback), description preview,
 /// group count, and an "In progress" badge when a session is active.
-private struct StandaloneWorkoutRow: View {
+struct StandaloneWorkoutRow: View {
     let workout: StandaloneWorkoutSummaryDTO
     let isInProgress: Bool
 

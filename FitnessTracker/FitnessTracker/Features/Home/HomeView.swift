@@ -9,6 +9,9 @@ struct HomeView: View {
     @State private var viewModel: HomeViewModel
     @State private var friends: HomeFriendsViewModel?
     @State private var scheduleSheetPresented = false
+    /// Last measured height of today's card; future dates' scheduled card
+    /// matches it. Nil until today has rendered once.
+    @State private var todayCardHeight: CGFloat?
     @Environment(LiveWorkoutPresentation.self) private var liveWorkout
     @Environment(ProgramRunChanges.self) private var runChanges
     @Environment(SocialContext.self) private var socialContext
@@ -46,6 +49,11 @@ struct HomeView: View {
                 Group {
                     if viewModel.isViewingToday {
                         HomeTodayCard(viewModel: viewModel)
+                            // The scheduled card on future dates takes this
+                            // height so the card doesn't resize between days.
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                todayCardHeight = height
+                            }
                     } else if !viewModel.completedEntriesForSelectedDate.isEmpty {
                         // Past date with completed workout(s) → one card per
                         // session (a program and a standalone can share a day).
@@ -60,8 +68,9 @@ struct HomeView: View {
                             }
                         }
                     } else if viewModel.isSelectedDateInFuture {
-                        // Future date → scheduling lives here.
-                        HomeScheduledCard(viewModel: viewModel) {
+                        // Future date → scheduling lives here, program or not
+                        // (standalone workouts schedule without one).
+                        HomeScheduledCard(viewModel: viewModel, minHeight: todayCardHeight ?? 180) {
                             scheduleSheetPresented = true
                         }
                     } else {
@@ -71,7 +80,14 @@ struct HomeView: View {
                 }
                 .padding(.horizontal)
 
+                // "Start now" actions, so neither shows on a past date.
                 if !viewModel.isSelectedDateInPast {
+                    StartWorkoutCard(
+                        standaloneRepository: standaloneRepository,
+                        workoutRepository: workoutRepository
+                    )
+                    .padding(.horizontal)
+
                     OnDemandCard(
                         standaloneRepository: standaloneRepository,
                         workoutRepository: workoutRepository
@@ -134,7 +150,7 @@ struct HomeView: View {
             Task { await viewModel.load() }
         }
         .sheet(isPresented: $scheduleSheetPresented) {
-            ScheduleWorkoutSheet(viewModel: viewModel)
+            ScheduleWorkoutSheet(viewModel: viewModel, standaloneRepository: standaloneRepository)
         }
     }
 

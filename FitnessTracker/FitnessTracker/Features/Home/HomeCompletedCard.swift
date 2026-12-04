@@ -72,7 +72,8 @@ struct HomeCompletedCard: View {
             }
             return text
         case .standalone(let session):
-            return session.standaloneWorkout.category
+            // Custom workouts have no category.
+            return session.standaloneWorkout.category ?? "My workout"
         }
     }
 }
