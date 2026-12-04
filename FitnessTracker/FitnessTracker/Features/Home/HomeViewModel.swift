@@ -484,7 +484,11 @@ final class HomeViewModel {
                 if discard {
                     try await standaloneRepository.abandonSession(id: session.id)
                 } else {
-                    _ = try await standaloneRepository.completeSession(id: session.id)
+                    // A freestyle draft can't complete without a keep choice
+                    // (400); keep it in history but out of My Workouts, as the
+                    // other start blockers do.
+                    let keep: Bool? = session.standaloneWorkout.isFreestyleDraft ? false : nil
+                    _ = try await standaloneRepository.completeSession(id: session.id, keep: keep)
                 }
                 markedCompleteStore.clear(sessionId: session.id)
                 activeStandaloneSessions.removeAll { $0.id == session.id }

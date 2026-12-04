@@ -21,7 +21,7 @@ struct HomeCompletedCard: View {
         } label: {
             HStack(spacing: 0) {
                 LinearGradient(
-                    colors: [.green, .mint],
+                    colors: AccentGradient.green,
                     startPoint: .top, endPoint: .bottom
                 )
                 .frame(width: 8)

@@ -1,3 +1,5 @@
+import BlurSwiftUI
+import BlurUIKit
 import SwiftUI
 
 // Program → Explore: the program library. The enclosing tab (ProgramTab)
@@ -51,11 +53,15 @@ struct ProgramListView: View {
             // Match the Home tab's title → first-element gap (12pt).
             .padding(.top, 12)
             .padding(.bottom, 8)
-            // Opaque full-width backing so the list scrolls *behind* a solid
-            // bar instead of showing through the transparent picker — keeps
-            // the toggle visually fixed in place.
+            // Blurred full-width backing so the list scrolls *behind* the bar
+            // instead of showing through the transparent picker (keeps the
+            // toggle visually fixed in place) while the tab's photo backdrop
+            // still shows.
             .frame(maxWidth: .infinity)
-            .background(Color(.systemGroupedBackground))
+            .background {
+                VariableBlur(direction: .down)
+                    .passesTouchesThrough(true)
+            }
             .zIndex(1)
 
             if viewModel.filteredPrograms.isEmpty {
@@ -98,6 +104,8 @@ struct ProgramListView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // Shows the tab's photo backdrop behind the rows.
+        .scrollContentBackground(.hidden)
         // Pull the list up close to the filter bar — the default grouped-list
         // top inset leaves them too far apart.
         .contentMargins(.top, 8, for: .scrollContent)
