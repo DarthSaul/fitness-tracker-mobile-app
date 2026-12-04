@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Create/edit sheet for a custom workout: name, description, then one
 /// section per block. A block with several exercises is a superset (amber
-/// E1/E2 labels, as in the paged live workout). Each set takes reps and
-/// weight. Hands the saved workout back through `onSaved`; after an edit its
+/// E1/E2 labels, as in the paged live workout). Each set takes an effort %
+/// and reps. Hands the saved workout back through `onSaved`; after an edit its
 /// id may have changed (see `WorkoutBuilderViewModel`).
 struct WorkoutBuilderView: View {
     @State private var viewModel: WorkoutBuilderViewModel
@@ -12,9 +12,6 @@ struct WorkoutBuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pickTarget: PickTarget?
     @State private var isConfirmingDiscard = false
-    /// Shown set columns per draft exercise, once the user toggles one.
-    /// Until then `SetColumn.defaults(for:)` applies.
-    @State private var shownColumns: [UUID: Set<SetColumn>] = [:]
     /// Fields holding text that isn't an acceptable number. Their values
     /// aren't published, so Save stays off until each is fixed or cleared.
     @State private var invalidFields: Set<FieldKey> = []
@@ -59,6 +56,9 @@ struct WorkoutBuilderView: View {
                 }
                 addExerciseSection
             }
+            // Lets the compact set rows (see `setRowInsets`) sit closer than
+            // the default 44pt row height. Other rows keep their natural height.
+            .environment(\.defaultMinListRowHeight, 0)
             // No edits while a save is in flight: the sheet closes on success,
             // so a change made meanwhile would be silently dropped. Editing
             // comes back if the save fails.
@@ -126,11 +126,15 @@ struct WorkoutBuilderView: View {
         Section {
             ForEach(Array(group.exercises.enumerated()), id: \.element.id) { exerciseIndex, exercise in
                 exerciseHeader(exercise, in: group, supersetLabel: group.type == .superset ? "E\(exerciseIndex + 1)" : nil)
+                    // Column labels sit just above the first set.
+                    .listRowInsets(EdgeInsets(top: 11, leading: 20, bottom: 2, trailing: 20))
                 ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { setIndex, set in
                     setRow(set, number: setIndex + 1, groupId: group.id, exercise: exercise)
-                        // The sets read as one grid under the column labels:
-                        // no dividers from the header down to "Add set".
+                        // The sets read as one tight grid under the column
+                        // labels: no dividers from the header down to "Add set".
+                        .listRowInsets(Self.setRowInsets)
                         .listRowSeparator(.hidden)
+                        .listRowSeparatorTint(.clear)
                         .swipeActions(edge: .trailing) {
                             if exercise.sets.count > 1 {
                                 Button("Delete", role: .destructive) {
@@ -139,28 +143,36 @@ struct WorkoutBuilderView: View {
                             }
                         }
                 }
-                Button {
-                    updateExercise(exercise.id, in: group.id) { exercise in
-                        exercise.sets.append(exercise.sets.last?.duplicated() ?? WorkoutDraft.SetEntry())
+                // Trailing-aligned actions stacked under the sets: Add set for
+                // this exercise, then Add to superset after the block's last one.
+                VStack(alignment: .trailing, spacing: 8) {
+                    Button {
+                        updateExercise(exercise.id, in: group.id) { exercise in
+                            exercise.sets.append(exercise.sets.last?.duplicated() ?? WorkoutDraft.SetEntry())
+                        }
+                    } label: {
+                        Label("Add set", systemImage: "plus")
                     }
-                } label: {
-                    Label("Add set", systemImage: "plus")
-                        .font(.subheadline)
+                    .buttonStyle(.softBorder())
+                    .disabled(exercise.sets.count >= WorkoutDraft.Limits.setsPerExerciseMax)
+
+                    if exerciseIndex == group.exercises.count - 1 {
+                        Button {
+                            pickTarget = .group(group.id)
+                        } label: {
+                            Label("Add to superset", systemImage: "link")
+                        }
+                        .buttonStyle(.softBorder(.amberAccent))
+                        .disabled(!viewModel.draft.canAddExercise(toGroup: group.id))
+                    }
                 }
-                .disabled(exercise.sets.count >= WorkoutDraft.Limits.setsPerExerciseMax)
-                // A Label row's separator starts at its title, past the icon;
-                // pin it to the row's leading edge like the other rows.
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                // Part of the grid above: no dividers. Hiding alone still left
+                // a full-width line above the buttons, so the divider on each
+                // side of that boundary is also drawn clear.
+                .listRowSeparator(.hidden)
+                .listRowSeparatorTint(.clear)
             }
-            Button {
-                pickTarget = .group(group.id)
-            } label: {
-                Label("Add to superset", systemImage: "link")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.amberAccent)
-            }
-            .disabled(!viewModel.draft.canAddExercise(toGroup: group.id))
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         } header: {
             HStack {
                 Text(group.type == .superset ? "Superset" : "Exercise \(index + 1)")
@@ -206,11 +218,10 @@ struct WorkoutBuilderView: View {
 
     // MARK: - Rows
 
-    /// Exercise name, then the set grid's column labels with their show/hide
-    /// toggles (sitting directly above the columns, since the set rows have
-    /// no dividers).
+    /// Exercise name, then the set grid's column labels (sitting directly
+    /// above the columns, since the set rows have no dividers).
     private func exerciseHeader(_ exercise: WorkoutDraft.Exercise, in group: WorkoutDraft.Group, supersetLabel: String?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let supersetLabel {
                     SupersetLabelBadge(label: supersetLabel)
@@ -232,33 +243,15 @@ struct WorkoutBuilderView: View {
             HStack(spacing: Self.gridSpacing) {
                 // Under the set rows' "Set N" labels.
                 Color.clear.frame(width: Self.setLabelWidth, height: 0)
-                setGrid(shown: shown(for: exercise)) { column, isShown in
-                    columnHeader(column, isShown: isShown, exerciseId: exercise.id)
-                }
-            }
-        }
-    }
-
-    private func columnHeader(_ column: SetColumn, isShown: Bool, exerciseId: UUID) -> some View {
-        Button {
-            withAnimation(.snappy(duration: 0.2)) { toggle(column, for: exerciseId) }
-        } label: {
-            HStack(spacing: 3) {
-                if isShown {
+                setGrid { column in
                     Text(column.title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                Image(systemName: isShown ? "eye" : "eye.slash")
-                    .imageScale(.small)
             }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(isShown ? .secondary : .tertiary)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(isShown ? "Hide \(column.title)" : "Show \(column.title)")
     }
 
     private func setRow(_ set: WorkoutDraft.SetEntry, number: Int, groupId: UUID, exercise: WorkoutDraft.Exercise) -> some View {
@@ -267,21 +260,17 @@ struct WorkoutBuilderView: View {
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: Self.setLabelWidth, alignment: .leading)
-            setGrid(shown: shown(for: exercise)) { column, isShown in
-                if isShown {
-                    DraftNumberField(
-                        accessibilityLabel: "Set \(number) \(column.title)",
-                        value: binding(for: column, set: set, exerciseId: exercise.id, groupId: groupId),
-                        allowsDecimal: column != .reps,
-                        accepts: column.accepts,
-                        onValidityChange: { isValid in
-                            let key = FieldKey(setId: set.id, column: column)
-                            if isValid { invalidFields.remove(key) } else { invalidFields.insert(key) }
-                        }
-                    )
-                } else {
-                    Color.clear.frame(height: 0)
-                }
+            setGrid { column in
+                DraftNumberField(
+                    accessibilityLabel: "Set \(number) \(column.title)",
+                    value: binding(for: column, set: set, exerciseId: exercise.id, groupId: groupId),
+                    allowsDecimal: column != .reps,
+                    accepts: column.accepts,
+                    onValidityChange: { isValid in
+                        let key = FieldKey(setId: set.id, column: column)
+                        if isValid { invalidFields.remove(key) } else { invalidFields.insert(key) }
+                    }
+                )
             }
         }
     }
@@ -291,37 +280,22 @@ struct WorkoutBuilderView: View {
     private static let setLabelWidth: CGFloat = 52
     private static let gridSpacing: CGFloat = 12
     private static let columnSpacing: CGFloat = 8
-    /// A hidden column keeps a sliver of the row: room for its show toggle.
-    private static let hiddenColumnWidth: CGFloat = 26
+    /// Each column's fixed width: room for "1000" or "72.5".
+    private static let columnWidth: CGFloat = 86
+    /// Set rows' insets: the default side insets, little above and below, so
+    /// the rows stack as a compact grid.
+    private static let setRowInsets = EdgeInsets(top: 3, leading: 20, bottom: 3, trailing: 20)
 
-    /// The three set columns, in the space the old two took (everything right
-    /// of the set label): shown ones share it equally, hidden ones keep
-    /// `hiddenColumnWidth`. The header and every set row lay out through
-    /// here, so the labels line up over the fields.
-    private func setGrid<Cell: View>(
-        shown: Set<SetColumn>,
-        @ViewBuilder cell: @escaping (SetColumn, Bool) -> Cell
-    ) -> some View {
+    /// The set columns at a fixed width, pushed to the trailing edge (the set
+    /// label leads). The header and every set row lay out through here, so
+    /// the labels line up over the fields.
+    private func setGrid<Cell: View>(@ViewBuilder cell: @escaping (SetColumn) -> Cell) -> some View {
         HStack(spacing: Self.columnSpacing) {
+            Spacer(minLength: 0)
             ForEach(SetColumn.allCases) { column in
-                if shown.contains(column) {
-                    cell(column, true).frame(maxWidth: .infinity)
-                } else {
-                    cell(column, false).frame(width: Self.hiddenColumnWidth)
-                }
+                cell(column).frame(width: Self.columnWidth)
             }
         }
-    }
-
-    private func shown(for exercise: WorkoutDraft.Exercise) -> Set<SetColumn> {
-        shownColumns[exercise.id] ?? SetColumn.defaults(for: exercise)
-    }
-
-    private func toggle(_ column: SetColumn, for exerciseId: UUID) {
-        guard let exercise = viewModel.draft.groups.lazy.flatMap(\.exercises).first(where: { $0.id == exerciseId }) else { return }
-        var shown = shown(for: exercise)
-        if shown.contains(column) { shown.remove(column) } else { shown.insert(column) }
-        shownColumns[exerciseId] = shown
     }
 
     private func binding(for column: SetColumn, set: WorkoutDraft.SetEntry, exerciseId: UUID, groupId: UUID) -> Binding<Double?> {
@@ -343,13 +317,6 @@ struct WorkoutBuilderView: View {
                 get: { set.effortPercent },
                 set: { newValue in
                     updateSet(set.id, exerciseId: exerciseId, groupId: groupId) { $0.effortPercent = newValue }
-                }
-            )
-        case .weight:
-            return Binding(
-                get: { set.weight },
-                set: { newValue in
-                    updateSet(set.id, exerciseId: exerciseId, groupId: groupId) { $0.weight = newValue }
                 }
             )
         }
@@ -385,42 +352,31 @@ struct WorkoutBuilderView: View {
     }
 }
 
-/// A column of the builder's set grid. Each exercise shows or hides columns
-/// on its own; hidden ones keep their values and still save.
+/// A column of the builder's set grid, in display order (reps last). Weight
+/// isn't edited here; a saved workout's weights are kept and still save.
 private enum SetColumn: CaseIterable, Identifiable, Hashable {
-    case reps, weight, effort
+    case effort, reps
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .reps: return "Reps"
-        case .weight: return "lb"
         case .effort: return "Effort %"
+        case .reps: return "Reps"
         }
     }
 
     /// Whether a parsed number may be published. Reps are checked fully here,
-    /// before conversion to Int; weight and effort only need to be finite,
-    /// since the draft's validation covers their ranges with its own messages.
+    /// before conversion to Int; effort only needs to be finite, since the
+    /// draft's validation covers its range with its own message.
     var accepts: (Double) -> Bool {
         switch self {
         case .reps:
             let range = WorkoutDraft.Limits.repsRange
             return { $0.isFinite && $0.rounded() == $0 && $0 >= Double(range.lowerBound) && $0 <= Double(range.upperBound) }
-        case .weight, .effort:
+        case .effort:
             return { $0.isFinite }
         }
-    }
-
-    /// Reps always; weight and effort only when a set already has one
-    /// (editing a saved workout), since a workout planned ahead rarely
-    /// records weight and only sometimes effort.
-    static func defaults(for exercise: WorkoutDraft.Exercise) -> Set<SetColumn> {
-        var shown: Set<SetColumn> = [.reps]
-        if exercise.sets.contains(where: { $0.weight != nil }) { shown.insert(.weight) }
-        if exercise.sets.contains(where: { $0.effortPercent != nil }) { shown.insert(.effort) }
-        return shown
     }
 }
 
@@ -484,8 +440,8 @@ private struct DraftNumberField: View {
                     setInvalid(true)
                 }
             }
-            // A removed or hidden field can't block Save. (Its text resets
-            // from the published value if the row comes back.)
+            // A removed field can't block Save. (Its text resets from the
+            // published value if the row comes back.)
             .onDisappear { setInvalid(false) }
     }
 
