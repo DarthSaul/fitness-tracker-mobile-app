@@ -16,6 +16,8 @@ struct StandaloneExerciseCard: View {
     /// when it shouldn't render here (e.g. a non-final exercise of a superset,
     /// where rest is only taken after the whole round).
     let restSeconds: Int?
+    /// Freestyle only: removes this exercise from the workout being built.
+    var onRemoveExercise: (() -> Void)? = nil
 
     @State private var isExpanded: Bool = false
 
@@ -195,6 +197,16 @@ struct StandaloneExerciseCard: View {
             .buttonStyle(.borderedProminent)
             .tint(isMarkedComplete ? .green : .accentColor)
             .controlSize(.regular)
+
+            if let onRemoveExercise {
+                Button(role: .destructive, action: onRemoveExercise) {
+                    Text("Remove exercise")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.regular)
+            }
         }
         .padding(.top, 4)
     }

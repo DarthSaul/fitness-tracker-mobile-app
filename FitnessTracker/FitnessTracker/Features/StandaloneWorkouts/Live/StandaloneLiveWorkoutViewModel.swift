@@ -14,6 +14,11 @@ import OSLog
 /// name (the standalone API has no per-exercise extra-set endpoint), so ad-hoc
 /// sets whose name matches a template exercise render as extra rows under it;
 /// the rest render in the trailing Ad-hoc section.
+///
+/// **Freestyle** sessions (`workout.isDraft`) build the workout as it's
+/// logged: exercises and sets are added and removed through the freestyle
+/// routes, each of which returns the whole `{ session, workout }` to redraw
+/// from, and finishing asks whether to keep the workout in My Workouts.
 @Observable
 @MainActor
 final class StandaloneLiveWorkoutViewModel {
@@ -37,6 +42,9 @@ final class StandaloneLiveWorkoutViewModel {
     /// row would otherwise fire concurrent POSTs and create duplicate ad-hoc
     /// sets (the server allows any number of same-named logs).
     private(set) var isAddingAdhocExercise = false
+    /// In-flight guard for the freestyle building routes, so rapid taps don't
+    /// add the same exercise or set twice.
+    private(set) var isEditingFreestyle = false
     var loadError: String?
     var actionError: String?
 
@@ -62,6 +70,13 @@ final class StandaloneLiveWorkoutViewModel {
     var workoutDisplayName: String {
         workout?.displayName ?? "Workout"
     }
+
+    /// A freestyle session still being built.
+    var isFreestyle: Bool { workout?.isFreestyleDraft ?? false }
+
+    /// The server rejects finishing a freestyle session with nothing logged
+    /// (400): it should be discarded instead.
+    var hasLoggedSets: Bool { !completedByTemplateSetId.isEmpty || !adhocSets.isEmpty }
 
     var totalTemplateSets: Int {
         guard let workout else { return 0 }
@@ -297,6 +312,83 @@ final class StandaloneLiveWorkoutViewModel {
             Logger.data.error("deleteAdhocSet failed: \(error)")
             actionError = error.localizedDescription
         }
+    }
+
+    // MARK: - Freestyle building
+
+    /// Sets a new freestyle exercise starts with: enough for a typical
+    /// working block, with Add set / remove for the rest.
+    static let freestyleStartingSetCount = 3
+
+    /// Appends a catalog exercise as its own group.
+    func addFreestyleExercise(exerciseId: String) async {
+        await editFreestyle("addFreestyleExercise") { repository, sessionId in
+            try await repository.addFreestyleExercise(
+                sessionId: sessionId, exerciseId: exerciseId,
+                setCount: Self.freestyleStartingSetCount
+            )
+        }
+    }
+
+    /// Appends one blank set to a freestyle exercise.
+    func addFreestyleSet(exerciseId: String) async {
+        await editFreestyle("addFreestyleSet") { repository, sessionId in
+            try await repository.addFreestyleSet(sessionId: sessionId, exerciseId: exerciseId)
+        }
+    }
+
+    /// Removes an exercise along with every set logged against it.
+    func removeFreestyleExercise(exerciseId: String) async {
+        await editFreestyle("removeFreestyleExercise") { repository, sessionId in
+            try await repository.removeFreestyleExercise(sessionId: sessionId, exerciseId: exerciseId)
+        }
+        markedCompleteExerciseIds.remove(exerciseId)
+        markedCompleteStore.save(markedCompleteExerciseIds, sessionId: sessionId)
+    }
+
+    /// Runs one building route and redraws from its `{ session, workout }`.
+    private func editFreestyle(
+        _ label: String,
+        _ request: (StandaloneWorkoutRepository, String) async throws -> StandaloneSessionDetailResponseDTO
+    ) async {
+        guard !isEditingFreestyle else { return }
+        isEditingFreestyle = true
+        actionError = nil
+        defer { isEditingFreestyle = false }
+        do {
+            apply(try await request(repository, sessionId))
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+        } catch {
+            Logger.data.error("\(label) failed: \(error)")
+            // 409 carries the reason (20-exercise / 20-set limit, or the
+            // session was finished elsewhere).
+            actionError = APIFailure(error).message
+        }
+    }
+
+    /// Finishes a freestyle session. `keep` saves it to My Workouts; a
+    /// non-blank `name` renames it either way. Returns true on success.
+    func finishFreestyle(keep: Bool, name: String?) async -> Bool {
+        guard !isCompleting else { return false }
+        isCompleting = true
+        actionError = nil
+        defer { isCompleting = false }
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try await repository.finishFreestyle(
+                sessionId: sessionId, keep: keep,
+                name: (trimmed?.isEmpty ?? true) ? nil : trimmed
+            )
+            markedCompleteStore.clear(sessionId: sessionId)
+            return true
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+        } catch {
+            Logger.data.error("finishFreestyle failed: \(error)")
+            actionError = APIFailure(error).message
+        }
+        return false
     }
 
     // MARK: - Finalize / discard

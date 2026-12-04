@@ -149,6 +149,8 @@ struct ProgramFlowView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // Shows the tab's photo backdrop behind the rows.
+        .scrollContentBackground(.hidden)
         // One even gap everywhere, matching Explore: 16pt from the section
         // control to the first card, and 16pt between every section below.
         .contentMargins(.top, 12, for: .scrollContent)

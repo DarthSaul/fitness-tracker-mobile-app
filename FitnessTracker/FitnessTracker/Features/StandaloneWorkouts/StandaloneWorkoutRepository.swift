@@ -136,9 +136,13 @@ final class StandaloneWorkoutRepository {
 
     /// PATCH /complete. `completedAt: nil` sends an empty body → server "now".
     /// 409 = already completed — callers treat that as success.
+    /// `keep` is required for a freestyle session (400 without it) and
+    /// ignored by every other session; see `finishFreestyle`.
     @discardableResult
-    func completeSession(id: String, completedAt: Date? = nil) async throws -> StandaloneWorkoutSessionDTO {
-        let body = completedAt.map { CompleteWorkoutBody(completedAt: $0) }
+    func completeSession(id: String, completedAt: Date? = nil, keep: Bool? = nil) async throws -> StandaloneWorkoutSessionDTO {
+        let body: CompleteStandaloneSessionBody? = (completedAt == nil && keep == nil)
+            ? nil
+            : CompleteStandaloneSessionBody(completedAt: completedAt, keep: keep)
         let response: StandaloneSessionResponseDTO = try await apiClient.send(
             .completeStandaloneSession(id: id, body: body)
         )
@@ -148,5 +152,74 @@ final class StandaloneWorkoutRepository {
     /// DELETE the session and all its logged sets. 404 = already gone — success.
     func abandonSession(id: String) async throws {
         try await apiClient.send(.abandonStandaloneSession(id: id))
+    }
+
+    // MARK: - Freestyle
+
+    /// POST /api/standalone-workout-sessions/freestyle. Starts an empty
+    /// session on a new draft workout. When one is already in progress the
+    /// server 409s with its id: this returns that session instead, so the
+    /// caller resumes it.
+    func startFreestyleSession(name: String? = nil) async throws -> String {
+        do {
+            // The 201 is `{ session, workout }`; only the session id is needed
+            // (the live screen loads the detail itself).
+            let response: StandaloneSessionResponseDTO = try await apiClient.send(
+                .startFreestyleSession(StartFreestyleSessionBody(name: name))
+            )
+            return response.session.id
+        } catch APIError.httpError(statusCode: 409, message: _, data: let data) {
+            guard let existing = Self.inProgressFreestyleSessionId(from: data) else {
+                throw APIError.httpError(statusCode: 409, message: APIError.decodeServerMessage(from: data), data: data)
+            }
+            return existing
+        }
+    }
+
+    /// The `data.sessionId` of the freestyle-start 409.
+    nonisolated static func inProgressFreestyleSessionId(from data: Data) -> String? {
+        struct Envelope: Decodable {
+            struct Details: Decodable { let sessionId: String? }
+            let data: Details?
+        }
+        return (try? JSONDecoder().decode(Envelope.self, from: data))?.data?.sessionId
+    }
+
+    /// Appends an exercise (its own STANDARD group) with `setCount` blank sets.
+    /// 409 once the workout has 20 exercises.
+    func addFreestyleExercise(sessionId: String, exerciseId: String, setCount: Int? = nil) async throws -> StandaloneSessionDetailResponseDTO {
+        try await apiClient.send(.addFreestyleExercise(
+            sessionId: sessionId,
+            body: AddFreestyleExerciseBody(exerciseId: exerciseId, setCount: setCount)
+        ))
+    }
+
+    /// Appends one blank set to a freestyle exercise (`exerciseId` is the
+    /// workout exercise id). 409 once it has 20 sets.
+    func addFreestyleSet(sessionId: String, exerciseId: String) async throws -> StandaloneSessionDetailResponseDTO {
+        try await apiClient.send(.addFreestyleSet(sessionId: sessionId, exerciseId: exerciseId))
+    }
+
+    /// Removes an exercise with its sets and every set logged against them.
+    func removeFreestyleExercise(sessionId: String, exerciseId: String) async throws -> StandaloneSessionDetailResponseDTO {
+        try await apiClient.send(.removeFreestyleExercise(sessionId: sessionId, exerciseId: exerciseId))
+    }
+
+    /// Removes a template set and anything logged against it. 409 for an
+    /// exercise's last set (remove the exercise instead).
+    func removeFreestyleSet(sessionId: String, exerciseId: String, setId: String) async throws -> StandaloneSessionDetailResponseDTO {
+        try await apiClient.send(.removeFreestyleSet(sessionId: sessionId, exerciseId: exerciseId, setId: setId))
+    }
+
+    /// Finishes a freestyle session. `keep: true` moves the workout into My
+    /// Workouts (same id); `keep: false` archives it. History is kept either
+    /// way. A non-blank `name` renames it. 400 when nothing was logged; 409
+    /// for `keep: true` at the 100-workout limit, or if already completed.
+    @discardableResult
+    func finishFreestyle(sessionId: String, keep: Bool, name: String? = nil) async throws -> StandaloneWorkoutSessionDTO {
+        let response: StandaloneSessionResponseDTO = try await apiClient.send(
+            .completeStandaloneSession(id: sessionId, body: CompleteStandaloneSessionBody(keep: keep, name: name))
+        )
+        return response.session
     }
 }

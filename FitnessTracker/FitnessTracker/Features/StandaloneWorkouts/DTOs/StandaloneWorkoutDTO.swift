@@ -44,6 +44,9 @@ nonisolated struct StandaloneWorkoutDetailDTO: Codable, Sendable, Equatable, Ide
     let createdAt: Date
     let groups: [StandaloneWorkoutGroupDTO]
     var origin: StandaloneWorkoutOrigin? = nil
+    /// True while a freestyle workout is being built (and after it's finished
+    /// with `keep: false`). Absent on curated and older payloads.
+    var isDraft: Bool? = nil
 }
 
 /// Who authored a standalone workout: `CURATED` is the shared catalog, `USER`
@@ -120,4 +123,6 @@ extension StandaloneWorkoutSummaryDTO {
 extension StandaloneWorkoutDetailDTO {
     var displayName: String { standaloneWorkoutDisplayName(name: name, category: category, order: order) }
     var isCustom: Bool { origin == .user }
+    /// A freestyle draft: built through the freestyle routes, not PUT.
+    var isFreestyleDraft: Bool { isDraft == true }
 }
