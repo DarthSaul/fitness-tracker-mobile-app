@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Read-only view of a completed standalone session, mirroring the program
 /// history's WorkoutDetailView: template exercises with each set's logged
-/// values inline, plus an Ad-hoc section. (The program history detail offers
-/// no corrections, so this one doesn't either.)
+/// values inline, plus an Ad-hoc section. The only thing editable here is
+/// the user's private rating.
 struct StandaloneSessionDetailView: View {
     @State private var viewModel: StandaloneSessionDetailViewModel
 
@@ -16,6 +16,8 @@ struct StandaloneSessionDetailView: View {
             .navigationTitle(viewModel.detail?.workout.displayName ?? "Workout")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
+            // Catches a comment typed and left without the field losing focus.
+            .onDisappear { viewModel.ratingEditor?.save() }
     }
 
     @ViewBuilder
@@ -41,6 +43,16 @@ struct StandaloneSessionDetailView: View {
             if let completedAt = detail.session.completedAt {
                 Section {
                     LabeledContent("Completed", value: formattedDate(completedAt))
+                }
+            }
+
+            // PUT 409s unless COMPLETED.
+            if detail.session.status == .completed, let editor = viewModel.ratingEditor {
+                Section {
+                    WorkoutRatingControls(editor: editor)
+                        .padding(.vertical, 4)
+                } header: {
+                    Text("Your rating")
                 }
             }
 

@@ -87,6 +87,12 @@ enum APIEndpoint {
     case completeCoreWorkout(sessionId: String, body: CompleteCoreWorkoutBody?)
     case deleteCoreWorkout(sessionId: String)
 
+    // Workout ratings (private to the owner; COMPLETED sessions only for PUT)
+    case rateWorkout(sessionId: String, body: WorkoutRatingBody)
+    case clearWorkoutRating(sessionId: String)
+    case rateStandaloneSession(sessionId: String, body: WorkoutRatingBody)
+    case clearStandaloneSessionRating(sessionId: String)
+
     // Standalone workouts (catalog)
     case getStandaloneWorkouts(category: String?)
     case getStandaloneWorkout(id: String)
@@ -246,6 +252,10 @@ extension APIEndpoint {
         case .saveCoreWorkout(let sessionId, _): return "/api/workouts/\(sessionId)/core-workout"
         case .completeCoreWorkout(let sessionId, _): return "/api/workouts/\(sessionId)/core-workout/complete"
         case .deleteCoreWorkout(let sessionId): return "/api/workouts/\(sessionId)/core-workout"
+        case .rateWorkout(let sessionId, _), .clearWorkoutRating(let sessionId):
+            return "/api/workouts/\(sessionId)/rating"
+        case .rateStandaloneSession(let sessionId, _), .clearStandaloneSessionRating(let sessionId):
+            return "/api/standalone-workout-sessions/\(sessionId)/rating"
 
         // Standalone workouts
         case .getStandaloneWorkouts: return "/api/standalone-workouts"
@@ -388,11 +398,13 @@ extension APIEndpoint {
 
         case .replaceStandaloneWorkout,
              .updateExerciseNotes, .saveCoreWorkout,
+             .rateWorkout, .rateStandaloneSession,
              .addReaction:
             return .put
 
         case .unsaveProgram, .unscheduleWorkout,
              .abandonWorkout, .deleteSet, .deleteExtraSet, .deleteCoreWorkout,
+             .clearWorkoutRating, .clearStandaloneSessionRating,
              .deleteStandaloneWorkout,
              .deleteStandaloneSet, .abandonStandaloneSession,
              .removeFreestyleExercise, .removeFreestyleSet,
@@ -427,6 +439,8 @@ extension APIEndpoint {
         case .addAdHocSet(_, let b): return b
         case .saveCoreWorkout(_, let b): return b
         case .completeCoreWorkout(_, let b): return b
+        case .rateWorkout(_, let b): return b
+        case .rateStandaloneSession(_, let b): return b
         case .createStandaloneWorkout(let b): return b
         case .replaceStandaloneWorkout(_, let b): return b
         case .createStandaloneSession(let b): return b
@@ -687,6 +701,14 @@ nonisolated struct AddAdHocSetBody: Encodable, Sendable {
 /// PUT /api/workouts/:sessionId/core-workout. `exerciseIds` is ordered (array
 /// index → 1-based order); the server sets sets = array length. Saving replaces
 /// any existing circuit and resets completion.
+/// `PUT …/rating`. PUT replaces: a nil comment clears an earlier one, so
+/// always send the comment the user still wants. `comment` is omitted when
+/// nil, which the server stores as null (as it does "" and whitespace).
+nonisolated struct WorkoutRatingBody: Encodable, Sendable, Equatable {
+    let value: WorkoutRatingValue
+    let comment: String?
+}
+
 nonisolated struct SaveCoreWorkoutBody: Encodable, Sendable {
     let timeSeconds: Int
     let restSeconds: Int

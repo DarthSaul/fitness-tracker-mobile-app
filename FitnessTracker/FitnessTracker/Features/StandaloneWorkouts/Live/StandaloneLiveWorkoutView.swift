@@ -41,6 +41,12 @@ struct StandaloneLiveWorkoutView: View {
                     context: socialContext,
                     historyRepository: HistoryRepository(apiClient: apiClient)
                 ),
+                ratingEditor: WorkoutRatingEditor(
+                    session: completionSummary.ratedSession,
+                    rating: nil,
+                    repository: WorkoutRatingRepository(apiClient: apiClient),
+                    onUnauthorized: { [socialContext] in await socialContext.handleUnauthorized() }
+                ),
                 onDone: { dismiss() }
             )
         } else {
