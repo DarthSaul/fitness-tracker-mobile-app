@@ -15,6 +15,14 @@ struct WorkoutBuilderView: View {
     /// Shown set columns per draft exercise, once the user toggles one.
     /// Until then `SetColumn.defaults(for:)` applies.
     @State private var shownColumns: [UUID: Set<SetColumn>] = [:]
+    /// Fields holding text that isn't an acceptable number. Their values
+    /// aren't published, so Save stays off until each is fixed or cleared.
+    @State private var invalidFields: Set<FieldKey> = []
+
+    private struct FieldKey: Hashable {
+        let setId: UUID
+        let column: SetColumn
+    }
 
     init(viewModel: WorkoutBuilderViewModel, onSaved: @escaping (StandaloneWorkoutDetailDTO) -> Void) {
         _viewModel = State(initialValue: viewModel)
@@ -51,6 +59,10 @@ struct WorkoutBuilderView: View {
                 }
                 addExerciseSection
             }
+            // No edits while a save is in flight: the sheet closes on success,
+            // so a change made meanwhile would be silently dropped. Editing
+            // comes back if the save fails.
+            .disabled(viewModel.isSaving)
             .navigationTitle(viewModel.isEditing ? "Edit workout" : "New workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -58,17 +70,19 @@ struct WorkoutBuilderView: View {
                     Button("Cancel") {
                         if viewModel.hasChanges { isConfirmingDiscard = true } else { dismiss() }
                     }
+                    // The server may already have accepted the save.
+                    .disabled(viewModel.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if viewModel.isSaving {
                         ProgressView()
                     } else {
                         Button("Save") { Task { await save() } }
-                            .disabled(!viewModel.canSave)
+                            .disabled(!viewModel.canSave || !invalidFields.isEmpty)
                     }
                 }
             }
-            .interactiveDismissDisabled(viewModel.hasChanges)
+            .interactiveDismissDisabled(viewModel.hasChanges || viewModel.isSaving)
             .sheet(item: $pickTarget) { target in
                 ExerciseSearchSheet(
                     title: "Add exercise",
@@ -182,7 +196,9 @@ struct WorkoutBuilderView: View {
             }
             .disabled(!viewModel.draft.canAddGroup)
         } footer: {
-            if viewModel.hasChanges, let message = viewModel.draft.validationError {
+            if !invalidFields.isEmpty {
+                Text("Fix the highlighted numbers. Reps are whole numbers from \(WorkoutDraft.Limits.repsRange.lowerBound) to \(WorkoutDraft.Limits.repsRange.upperBound).")
+            } else if viewModel.hasChanges, let message = viewModel.draft.validationError {
                 Text(message)
             }
         }
@@ -256,7 +272,12 @@ struct WorkoutBuilderView: View {
                     DraftNumberField(
                         accessibilityLabel: "Set \(number) \(column.title)",
                         value: binding(for: column, set: set, exerciseId: exercise.id, groupId: groupId),
-                        allowsDecimal: column != .reps
+                        allowsDecimal: column != .reps,
+                        accepts: column.accepts,
+                        onValidityChange: { isValid in
+                            let key = FieldKey(setId: set.id, column: column)
+                            if isValid { invalidFields.remove(key) } else { invalidFields.insert(key) }
+                        }
                     )
                 } else {
                     Color.clear.frame(height: 0)
@@ -310,9 +331,10 @@ struct WorkoutBuilderView: View {
                 get: { set.reps.map(Double.init) },
                 set: { newValue in
                     updateSet(set.id, exerciseId: exerciseId, groupId: groupId) {
-                        // Clamp before converting: an absurd entry must fail
-                        // validation, not trap in Int(_:).
-                        $0.reps = newValue.map { Int(min($0, 1_000_000)) }
+                        // The field publishes only values `SetColumn.reps`
+                        // accepts (finite, whole, in range), so Int(_:)
+                        // can't trap here.
+                        $0.reps = newValue.map { Int($0) }
                     }
                 }
             )
@@ -378,6 +400,19 @@ private enum SetColumn: CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// Whether a parsed number may be published. Reps are checked fully here,
+    /// before conversion to Int; weight and effort only need to be finite,
+    /// since the draft's validation covers their ranges with its own messages.
+    var accepts: (Double) -> Bool {
+        switch self {
+        case .reps:
+            let range = WorkoutDraft.Limits.repsRange
+            return { $0.isFinite && $0.rounded() == $0 && $0 >= Double(range.lowerBound) && $0 <= Double(range.upperBound) }
+        case .weight, .effort:
+            return { $0.isFinite }
+        }
+    }
+
     /// Reps always; weight and effort only when a set already has one
     /// (editing a saved workout), since a workout planned ahead rarely
     /// records weight and only sometimes effort.
@@ -392,33 +427,71 @@ private enum SetColumn: CaseIterable, Identifiable, Hashable {
 /// A boxed numeric input that keeps its own text while typing (so "12." isn't
 /// reformatted mid-entry) and publishes the parsed value. Empty → nil. Its
 /// column label sits above the grid, so the box holds only the number.
+///
+/// Text that doesn't parse, or parses to a number `accepts` rejects (pasted
+/// "nan", "1.2.3", reps of 5.5), isn't published: the box turns red and
+/// `onValidityChange(false)` fires until the text is fixed or cleared.
 private struct DraftNumberField: View {
     let accessibilityLabel: String
     @Binding var value: Double?
     let allowsDecimal: Bool
+    let accepts: (Double) -> Bool
+    let onValidityChange: (Bool) -> Void
 
     @State private var text: String
+    @State private var isInvalid = false
 
-    init(accessibilityLabel: String, value: Binding<Double?>, allowsDecimal: Bool) {
+    init(
+        accessibilityLabel: String,
+        value: Binding<Double?>,
+        allowsDecimal: Bool,
+        accepts: @escaping (Double) -> Bool,
+        onValidityChange: @escaping (Bool) -> Void
+    ) {
         self.accessibilityLabel = accessibilityLabel
         self._value = value
         self.allowsDecimal = allowsDecimal
+        self.accepts = accepts
+        self.onValidityChange = onValidityChange
         _text = State(initialValue: value.wrappedValue.map(WorkoutDraft.format) ?? "")
     }
 
     var body: some View {
         TextField("", text: $text)
             .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(isInvalid ? "Invalid number" : "")
             .keyboardType(allowsDecimal ? .decimalPad : .numberPad)
             .multilineTextAlignment(.center)
             .monospacedDigit()
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                if isInvalid {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(.red, lineWidth: 1.5)
+                }
+            }
             .onChange(of: text) { _, newText in
                 let trimmed = newText.trimmingCharacters(in: .whitespaces)
                     .replacingOccurrences(of: ",", with: ".")
-                value = trimmed.isEmpty ? nil : Double(trimmed)
+                if trimmed.isEmpty {
+                    setInvalid(false)
+                    value = nil
+                } else if let number = Double(trimmed), accepts(number) {
+                    setInvalid(false)
+                    value = number
+                } else {
+                    setInvalid(true)
+                }
             }
+            // A removed or hidden field can't block Save. (Its text resets
+            // from the published value if the row comes back.)
+            .onDisappear { setInvalid(false) }
+    }
+
+    private func setInvalid(_ invalid: Bool) {
+        guard invalid != isInvalid else { return }
+        isInvalid = invalid
+        onValidityChange(!invalid)
     }
 }

@@ -65,18 +65,19 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
 
         /// The percentage at the start of `effortTarget` ("80%", "80% of
         /// Bench 1RM"), the form the live views display. Nil for any other
-        /// target ("RPE 8", "AMRAP").
+        /// target ("RPE 8", "AMRAP"). A sign is read ("-5%" → -5) so a
+        /// negative percentage fails validation rather than passing as text.
         ///
         /// Setting a value rewrites only that leading number, keeping any
         /// suffix, and replaces a non-percentage target. Clearing it removes
         /// a percentage target but leaves a non-percentage one alone.
         var effortPercent: Double? {
             get {
-                guard let match = effortTarget?.firstMatch(of: #/^\s*(\d+(?:\.\d+)?)\s*%/#) else { return nil }
+                guard let match = effortTarget?.firstMatch(of: #/^\s*(-?\d+(?:\.\d+)?)\s*%/#) else { return nil }
                 return Double(match.output.1)
             }
             set {
-                let match = effortTarget?.firstMatch(of: #/^\s*(\d+(?:\.\d+)?)\s*%/#)
+                let match = effortTarget?.firstMatch(of: #/^\s*(-?\d+(?:\.\d+)?)\s*%/#)
                 guard let newValue else {
                     if match != nil { effortTarget = nil }
                     return
@@ -103,6 +104,8 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
         static let weightRange = 0.0...2000.0
         /// Client-side bound; the server only caps the target at 50 characters.
         static let effortPercentRange = 1.0...100.0
+        /// The server's cap on `effortTarget`, suffix included.
+        static let effortTargetMax = 50
         /// Sets a newly added exercise starts with.
         static let defaultSetCount = 3
     }
@@ -196,6 +199,11 @@ nonisolated struct WorkoutDraft: Equatable, Sendable {
                     }
                     if let effort = set.effortPercent, !Limits.effortPercentRange.contains(effort) {
                         return "Effort must be between \(Int(Limits.effortPercentRange.lowerBound))% and \(Int(Limits.effortPercentRange.upperBound))%."
+                    }
+                    // A new percentage plus a kept suffix ("… of Bench 1RM")
+                    // can run past the cap; clearing the field removes it.
+                    if let target = set.effortTarget, target.count > Limits.effortTargetMax {
+                        return "Effort targets can be up to \(Limits.effortTargetMax) characters. Clear the Effort % field to remove it."
                     }
                 }
             }

@@ -202,6 +202,34 @@ struct WorkoutDraftTests {
         #expect(draft.isValid)
     }
 
+    @Test("a negative percentage reads as a number and fails validation; RPE stays text")
+    func negativeEffort() {
+        #expect(WorkoutDraft.SetEntry(effortTarget: "-5%").effortPercent == -5)
+        #expect(WorkoutDraft.SetEntry(effortTarget: "RPE 8").effortPercent == nil)
+
+        var draft = validDraft()
+        draft.groups[0].exercises[0].sets[0].effortTarget = "-5%"
+        #expect(draft.validationError == "Effort must be between 1% and 100%.")
+        draft.groups[0].exercises[0].sets[0].effortTarget = "RPE 8"
+        #expect(draft.isValid)
+    }
+
+    @Test("an effort target over 50 characters fails validation; clearing the percentage fixes it")
+    func effortTargetLength() {
+        var draft = validDraft()
+        // 47-char suffix: "5%" + suffix is 49, "100%" + suffix is 51.
+        let suffix = " of " + String(repeating: "x", count: 43)
+        draft.groups[0].exercises[0].sets[0].effortTarget = "5%" + suffix
+        #expect(draft.isValid)
+
+        draft.groups[0].exercises[0].sets[0].effortPercent = 100
+        #expect(draft.validationError?.hasPrefix("Effort targets can be up to 50 characters") == true)
+
+        draft.groups[0].exercises[0].sets[0].effortPercent = nil
+        #expect(draft.groups[0].exercises[0].sets[0].effortTarget == nil)
+        #expect(draft.isValid)
+    }
+
     @Test("format writes whole numbers without a decimal and never traps on huge ones")
     func formatNumbers() {
         #expect(WorkoutDraft.format(80) == "80")

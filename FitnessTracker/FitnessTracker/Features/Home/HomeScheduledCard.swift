@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Future-date card: what's scheduled that day (with Unschedule), or an
-/// invitation to schedule something. Shown with or without an active program,
+/// Future-date card: what's scheduled that day (with Unschedule, and an add
+/// button while the other kind still fits), or an invitation to schedule
+/// something. Shown with or without an active program,
 /// since standalone workouts can be scheduled either way.
 ///
 /// Uses the today card's chrome (green, like Next Up), type and 46pt action
@@ -17,7 +18,12 @@ struct HomeScheduledCard: View {
         if scheduled.isEmpty {
             ScheduleCTA(minHeight: minHeight, onTap: onScheduleTapped)
         } else {
-            ScheduledItemsCard(viewModel: viewModel, items: scheduled, minHeight: minHeight)
+            ScheduledItemsCard(
+                viewModel: viewModel,
+                items: scheduled,
+                minHeight: minHeight,
+                onScheduleTapped: onScheduleTapped
+            )
         }
     }
 }
@@ -27,6 +33,13 @@ private struct ScheduledItemsCard: View {
     /// Program day first; at most one of each kind.
     let items: [ScheduledWorkoutDTO]
     let minHeight: CGFloat
+    let onScheduleTapped: () -> Void
+
+    /// The date can still take the other kind (a standalone beside a program
+    /// day, or the reverse).
+    private var canAddAnother: Bool {
+        viewModel.canScheduleProgramDayOnSelectedDate || viewModel.canScheduleStandaloneOnSelectedDate
+    }
 
     var body: some View {
         HomeCardChrome(minHeight: minHeight, accent: AccentGradient.green) {
@@ -36,10 +49,25 @@ private struct ScheduledItemsCard: View {
                 }
             }
         } footer: {
-            unscheduleButton
-                .disabled(viewModel.isUnscheduling)
-                .opacity(viewModel.isUnscheduling ? 0.6 : 1)
-                .padding(.top, 12)
+            // Unschedule, plus a square add button beside it when there's
+            // room for another workout: the Next Up card's Start + Preview pair.
+            HStack(spacing: 8) {
+                unscheduleButton
+                    .disabled(viewModel.isUnscheduling)
+                    .opacity(viewModel.isUnscheduling ? 0.6 : 1)
+                if canAddAnother {
+                    Button(action: onScheduleTapped) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 46, height: 46)
+                            .background(Color(.systemGray4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Schedule another workout")
+                }
+            }
+            .padding(.top, 12)
         }
     }
 

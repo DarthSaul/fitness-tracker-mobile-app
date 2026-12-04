@@ -36,6 +36,22 @@ final class HomeViewModel {
     var startConflictError: String?
     var isStartingWorkout = false
     var isUnscheduling = false
+    /// A program day taken off its date by a move whose new date then failed,
+    /// and whose put-back failed too. Kept until `retryRestore()` succeeds.
+    private(set) var pendingRestore: PendingRestore?
+    /// Reports `pendingRestore`, separate from the target date's `scheduleError`.
+    private(set) var restoreError: String?
+
+    struct PendingRestore: Equatable {
+        let userProgramId: String
+        let weekNumber: Int
+        let dayNumber: Int
+        let scheduledDate: CalendarDay
+    }
+
+    /// Bumped by every schedule refresh after a mutation. A `load()` whose
+    /// schedule request started before one must not publish over it.
+    private var scheduleRevision = 0
 
     // MARK: - Dependencies
     private let repository: HomeRepository
@@ -147,6 +163,16 @@ final class HomeViewModel {
         return scheduledWorkouts
             .filter { $0.scheduledDate == day }
             .sorted { !$0.isStandalone && $1.isStandalone }
+    }
+
+    /// A date holds at most one program day (of the active run) and one
+    /// standalone workout; these say which can still be added to the selected date.
+    var canScheduleProgramDayOnSelectedDate: Bool {
+        hasActiveProgram && !scheduledForSelectedDate.contains { !$0.isStandalone }
+    }
+
+    var canScheduleStandaloneOnSelectedDate: Bool {
+        !scheduledForSelectedDate.contains(where: \.isStandalone)
     }
 
     /// Returns the schedule (if any) for a given week/day in the active program.
@@ -273,10 +299,15 @@ final class HomeViewModel {
             // Second pass, once the run is known: the calendar form returns
             // every run's days, and only the active run's belong on Home.
             // Standalone rows need no program, so this runs without one too.
+            let revision = scheduleRevision
             do {
                 let scheduled = try await repository.fetchScheduledWorkouts()
                 guard isCurrent else { return }
-                self.scheduledWorkouts = Self.visibleSchedule(scheduled, activeRunId: program?.id)
+                // A mutation refreshed the schedule while this was in flight;
+                // its list is newer. Skip only this assignment.
+                if revision == scheduleRevision {
+                    self.scheduledWorkouts = Self.visibleSchedule(scheduled, activeRunId: program?.id)
+                }
             } catch let apiError as APIError where apiError == .unauthorized {
                 await sessionManager.signOut()
                 return
@@ -323,12 +354,16 @@ final class HomeViewModel {
                 )
             } catch {
                 if let existing {
-                    _ = try? await repository.scheduleWorkout(
+                    let original = PendingRestore(
                         userProgramId: userProgramId,
                         weekNumber: weekNumber,
                         dayNumber: dayNumber,
                         scheduledDate: existing.scheduledDate
                     )
+                    // Held until the put-back succeeds, so a failure leaves
+                    // something to retry rather than a silently lost day.
+                    pendingRestore = original
+                    await restore(original)
                 }
                 throw error
             }
@@ -340,6 +375,37 @@ final class HomeViewModel {
             scheduleError = error.localizedDescription
             await refreshScheduled()
         }
+    }
+
+    /// Retries putting back a day a failed move took off its date.
+    func retryRestore() async {
+        guard let pendingRestore else { return }
+        await restore(pendingRestore)
+        if self.pendingRestore == nil { await refreshScheduled() }
+    }
+
+    /// Re-POSTs `original`; clears the recovery state only on success.
+    private func restore(_ original: PendingRestore) async {
+        do {
+            try await repository.scheduleWorkout(
+                userProgramId: original.userProgramId,
+                weekNumber: original.weekNumber,
+                dayNumber: original.dayNumber,
+                scheduledDate: original.scheduledDate
+            )
+            pendingRestore = nil
+            restoreError = nil
+        } catch {
+            Logger.data.error("restore after failed move failed: \(error)")
+            restoreError = "Week \(original.weekNumber) · Day \(original.dayNumber) was taken off "
+                + "\(Self.displayDate(original.scheduledDate, calendar: calendar)) and couldn't be put back."
+        }
+    }
+
+    /// "Thu, Dec 3".
+    static func displayDate(_ day: CalendarDay, calendar: Calendar = .current) -> String {
+        let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
+        return date?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) ?? day.key
     }
 
     /// Schedules a standalone workout (curated or custom) on the selected date.
@@ -470,8 +536,12 @@ final class HomeViewModel {
     }
 
     private func refreshScheduled() async {
+        scheduleRevision += 1
+        let revision = scheduleRevision
         do {
             let scheduled = try await repository.fetchScheduledWorkouts()
+            // A later refresh supersedes this one.
+            guard revision == scheduleRevision else { return }
             scheduledWorkouts = Self.visibleSchedule(scheduled, activeRunId: activeProgram?.id)
         } catch {
             Logger.data.error("Failed to refresh scheduled workouts: \(error)")

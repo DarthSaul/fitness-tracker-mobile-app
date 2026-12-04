@@ -115,6 +115,10 @@ final class StandaloneWorkoutDetailViewModel {
     /// version was archived because it had history), so follow it.
     func applyEdited(_ edited: StandaloneWorkoutDetailDTO) async {
         workout = edited
+        if edited.id != workoutId {
+            // The cached session (if any) was the old version's.
+            activeSessionForThisWorkout = nil
+        }
         workoutId = edited.id
         await refreshActiveSession()
     }
@@ -128,6 +132,10 @@ final class StandaloneWorkoutDetailViewModel {
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {
+            // 404: already gone (deleted elsewhere), which is what the user
+            // asked for. Close the screen rather than show a message about
+            // refreshing a list that isn't here.
+            if case .notFound = APIFailure(error) { return true }
             Logger.data.error("StandaloneWorkoutDetailViewModel.delete failed: \(error)")
             deleteError = MyWorkoutsViewModel.deleteErrorMessage(for: error)
         }
@@ -140,7 +148,11 @@ final class StandaloneWorkoutDetailViewModel {
     /// view shows the blocker alert) or on error (`actionError` set).
     func startOrResume() async -> String? {
         guard !isStarting else { return nil }
-        if let existing = activeSessionForThisWorkout { return existing.id }
+        // Resume only a session of this workout: the id can change under an
+        // edit, and a stale cache must not resume another workout's session.
+        if let existing = activeSessionForThisWorkout, existing.standaloneWorkoutId == workoutId {
+            return existing.id
+        }
 
         isStarting = true
         actionError = nil

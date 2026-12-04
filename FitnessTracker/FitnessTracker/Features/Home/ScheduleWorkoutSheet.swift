@@ -5,7 +5,8 @@ import SwiftUI
 /// - **Program**: a week/day of the active run. Only completed days are off
 ///   limits; a day already scheduled elsewhere (say, a missed one) moves here.
 /// - **Workouts**: a standalone workout, the user's own or from the catalog.
-/// Without an active program only Workouts is offered.
+/// Only the sources the date can still take are offered (no program →
+/// Workouts only; a date with a program day → Workouts only, and so on).
 struct ScheduleWorkoutSheet: View {
     let viewModel: HomeViewModel
     @Environment(\.dismiss) private var dismiss
@@ -27,9 +28,17 @@ struct ScheduleWorkoutSheet: View {
         case standalone(id: String)
     }
 
+    /// What the date can still take: a program day needs an active program
+    /// and no program day there yet; a standalone needs no standalone there.
+    private let allowedSources: [Source]
+
     init(viewModel: HomeViewModel, standaloneRepository: StandaloneWorkoutRepository) {
         self.viewModel = viewModel
-        _source = State(initialValue: viewModel.hasActiveProgram ? .program : .workouts)
+        var allowed: [Source] = []
+        if viewModel.canScheduleProgramDayOnSelectedDate { allowed.append(.program) }
+        if viewModel.canScheduleStandaloneOnSelectedDate { allowed.append(.workouts) }
+        allowedSources = allowed
+        _source = State(initialValue: allowed.first ?? .workouts)
         // Default to the program's current week — the most relevant view.
         _selectedWeekNumber = State(initialValue: viewModel.activeProgram?.currentWeek ?? 1)
         _workouts = State(initialValue: ScheduleWorkoutPickerModel(repository: standaloneRepository))
@@ -38,9 +47,9 @@ struct ScheduleWorkoutSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if viewModel.hasActiveProgram {
+                if allowedSources.count > 1 {
                     Picker("Source", selection: $source) {
-                        ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(allowedSources) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
@@ -50,6 +59,21 @@ struct ScheduleWorkoutSheet: View {
                 switch source {
                 case .program: programContent
                 case .workouts: workoutsContent
+                }
+
+                if let restoreError = viewModel.restoreError {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(restoreError)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Put it back") {
+                            Task { await viewModel.retryRestore() }
+                        }
+                        .font(.footnote.weight(.semibold))
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
                 }
 
                 if let scheduleError = viewModel.scheduleError {
@@ -77,6 +101,10 @@ struct ScheduleWorkoutSheet: View {
                 }
             }
             .task { await workouts.load() }
+            // A pick belongs to the list it was made in; switching list or
+            // week clears it so Schedule can't act on a row out of sight.
+            .onChange(of: source) { selection = nil }
+            .onChange(of: selectedWeekNumber) { selection = nil }
             .onAppear { viewModel.scheduleError = nil }
         }
     }
@@ -130,11 +158,20 @@ struct ScheduleWorkoutSheet: View {
     private var workoutsContent: some View {
         if !workouts.hasLoadedOnce {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if workouts.mine.isEmpty && workouts.catalog.isEmpty, let loadError = workouts.loadError {
+            // Not a scroll view, so pull-to-refresh can't fire: retry here.
+            ContentUnavailableView {
+                Label("Couldn't load workouts", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(loadError.localizedDescription)
+            } actions: {
+                Button("Try again") { Task { await workouts.load() } }
+            }
         } else if workouts.mine.isEmpty && workouts.catalog.isEmpty {
             ContentUnavailableView(
-                "Couldn't load workouts",
-                systemImage: "exclamationmark.triangle",
-                description: Text(workouts.loadError?.localizedDescription ?? "Pull to try again.")
+                "No workouts to schedule",
+                systemImage: "dumbbell",
+                description: Text("Build one in My Workouts, or check back for On Demand workouts.")
             )
         } else {
             List {
@@ -198,8 +235,7 @@ struct ScheduleWorkoutSheet: View {
 
     /// "Thu, Dec 3" for a scheduled row's day.
     private static func format(_ day: CalendarDay) -> String {
-        let date = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
-        return date?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) ?? day.key
+        HomeViewModel.displayDate(day)
     }
 
     private func scheduleAndDismiss() {

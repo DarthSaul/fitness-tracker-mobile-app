@@ -159,6 +159,14 @@ struct MyWorkoutsView: View {
                         }
                     }
                 }
+            } footer: {
+                // A failed reload keeps the rows it had; say so, as the
+                // On Demand list does.
+                if let loadError = viewModel.loadError {
+                    Text(loadError.localizedDescription)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
         }
     }

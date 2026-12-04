@@ -232,4 +232,68 @@ struct CustomWorkoutViewModelTests {
         #expect(vm.workout?.displayName == "Push Day v2")
         #expect(vm.isCustom)
     }
+
+    @Test("an edit to a new id drops the old version's cached session, even if the refresh fails")
+    func detailDropsStaleSession() async {
+        let client = MockAPIClient()
+        let oldSession = StandaloneSessionListItemDTO(
+            id: "ss1", userId: "u1", standaloneWorkoutId: "cw1",
+            status: .inProgress, startedAt: .now, completedAt: nil, notes: nil,
+            count: StandaloneSessionListItemDTO.Count(completedSets: 0),
+            standaloneWorkout: StandaloneSessionListItemDTO.WorkoutRef(id: "cw1", category: nil, order: nil, name: "Push Day")
+        )
+        client.stub(.getStandaloneWorkout(id: "cw1"), response: makeDetail(id: "cw1"))
+        client.stub(.getActiveStandaloneSessions, response: StandaloneSessionListResponseDTO(sessions: [oldSession]))
+        let vm = StandaloneWorkoutDetailViewModel(
+            workoutId: "cw1",
+            repository: StandaloneWorkoutRepository(apiClient: client),
+            workoutRepository: WorkoutRepository(apiClient: client),
+            sessionManager: makeSessionManager()
+        )
+        await vm.load()
+        #expect(vm.activeSessionForThisWorkout?.id == "ss1")
+
+        client.stubHTTPError(.getActiveStandaloneSessions, status: 500)
+        await vm.applyEdited(makeDetail(id: "cw2"))
+
+        #expect(vm.activeSessionForThisWorkout == nil)
+    }
+
+    @Test("deleting a workout that's already gone (404) counts as deleted")
+    func detailDeleteNotFound() async {
+        let client = MockAPIClient()
+        client.stubHTTPError(.deleteStandaloneWorkout(id: "cw1"), status: 404)
+        let vm = StandaloneWorkoutDetailViewModel(
+            workoutId: "cw1",
+            repository: StandaloneWorkoutRepository(apiClient: client),
+            workoutRepository: WorkoutRepository(apiClient: client),
+            sessionManager: makeSessionManager()
+        )
+
+        #expect(await vm.delete())
+        #expect(vm.deleteError == nil)
+    }
+
+    @Test("a load that finishes after a delete doesn't bring the row back")
+    func staleLoadAfterDelete() async {
+        let client = MockAPIClient()
+        client.stub(.getMyStandaloneWorkouts, response: [
+            makeSummary(id: "cw1", name: "Push Day"), makeSummary(id: "cw2", name: "Legs")
+        ])
+        client.stub(.deleteStandaloneWorkout(id: "cw1"), response: DeleteStandaloneWorkoutResponseDTO(success: true, archived: false))
+        let vm = MyWorkoutsViewModel(repository: StandaloneWorkoutRepository(apiClient: client), sessionManager: makeSessionManager())
+        await vm.load()
+
+        // The slow load's response is resolved when requested: before the delete.
+        client.holdNextResponse(for: .getMyStandaloneWorkouts)
+        let slowLoad = Task { await vm.load() }
+        while !client.isHolding(.getMyStandaloneWorkouts) { await Task.yield() }
+
+        #expect(await vm.delete(id: "cw1"))
+        client.release(.getMyStandaloneWorkouts)
+        await slowLoad.value
+
+        #expect(vm.workouts.map(\.id) == ["cw2"])
+        #expect(!vm.isLoading)
+    }
 }

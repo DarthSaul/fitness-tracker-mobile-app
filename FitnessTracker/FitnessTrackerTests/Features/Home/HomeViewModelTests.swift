@@ -560,6 +560,90 @@ struct HomeViewModelTests {
 
         #expect(vm.scheduleError != nil)
         #expect(postedDays == [CalendarDay(nextDay).key, CalendarDay(fixedDate).key])
+        #expect(vm.pendingRestore == nil)
+        #expect(vm.restoreError == nil)
+    }
+
+    @Test("a failed put-back is kept and reported, and retrying it restores the old date")
+    func failedRestoreIsRetryable() async throws {
+        let active = makeActiveProgram()
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let nextDay = try #require(Calendar.current.date(byAdding: .day, value: 1, to: fixedDate))
+        let (vm, client) = makeViewModel(active: active, scheduled: [makeScheduled(id: "sw1", week: 1, day: 1, on: fixedDate)])
+        await vm.load()
+        vm.selectedDate = nextDay
+
+        client.stub(.unscheduleWorkout(id: "sw1"), response: ["ok": true])
+        var postedDays: [String] = []
+        var failPosts = true
+        client.handlers[MockAPIClient.key(method: .post, path: "/api/scheduled-workouts")] = { endpoint in
+            guard case .scheduleWorkout(let body) = endpoint else { return Data() }
+            postedDays.append(body.scheduledDate.key)
+            if failPosts { throw APIError.httpError(statusCode: 500, message: nil, data: Data()) }
+            return try JSONCoding.encoder.encode(ScheduleWorkoutResponseDTO(
+                scheduledWorkout: self.makeScheduled(id: "sw3", week: 1, day: 1, on: fixedDate)
+            ))
+        }
+
+        await vm.schedule(weekNumber: 1, dayNumber: 1)
+
+        #expect(vm.scheduleError != nil)
+        #expect(vm.restoreError?.hasPrefix("Week 1 · Day 1 was taken off") == true)
+        #expect(vm.pendingRestore == HomeViewModel.PendingRestore(
+            userProgramId: active.id, weekNumber: 1, dayNumber: 1, scheduledDate: CalendarDay(fixedDate)
+        ))
+
+        failPosts = false
+        postedDays = []
+        await vm.retryRestore()
+
+        #expect(postedDays == [CalendarDay(fixedDate).key])
+        #expect(vm.pendingRestore == nil)
+        #expect(vm.restoreError == nil)
+    }
+
+    @Test("a load whose schedule request predates a mutation doesn't overwrite the refreshed schedule")
+    func staleLoadKeepsRefreshedSchedule() async throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let target = makeScheduled(id: "sw1", week: 1, day: 1, on: fixedDate)
+        let (vm, client) = makeViewModel(active: makeActiveProgram(), scheduled: [target])
+        await vm.load()
+        vm.selectedDate = fixedDate
+
+        // The slow load's schedule is resolved now (still holding sw1).
+        let scheduleEndpoint = APIEndpoint.getScheduledWorkouts(userProgramId: nil, from: nil, to: nil)
+        client.holdNextResponse(for: scheduleEndpoint)
+        let slowLoad = Task { await vm.load() }
+        while !client.isHolding(scheduleEndpoint) { await Task.yield() }
+
+        client.stub(.unscheduleWorkout(id: "sw1"), response: ["ok": true])
+        client.stub(scheduleEndpoint, response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: []))
+        await vm.unschedule(target)
+        #expect(vm.scheduledWorkouts.isEmpty)
+
+        client.release(scheduleEndpoint)
+        await slowLoad.value
+
+        #expect(vm.scheduledWorkouts.isEmpty)
+        #expect(vm.isLoading == false)
+    }
+
+    @Test("a date takes one program day and one standalone workout")
+    func canScheduleFlags() async throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let (vm, _) = makeViewModel(
+            active: makeActiveProgram(),
+            scheduled: [makeScheduled(id: "sw1", week: 1, day: 1, on: fixedDate)]
+        )
+        await vm.load()
+
+        vm.selectedDate = fixedDate
+        #expect(!vm.canScheduleProgramDayOnSelectedDate)
+        #expect(vm.canScheduleStandaloneOnSelectedDate)
+
+        vm.selectedDate = try #require(Calendar.current.date(byAdding: .day, value: 1, to: fixedDate))
+        #expect(vm.canScheduleProgramDayOnSelectedDate)
+        #expect(vm.canScheduleStandaloneOnSelectedDate)
     }
 
     @Test("only completed days are off limits")

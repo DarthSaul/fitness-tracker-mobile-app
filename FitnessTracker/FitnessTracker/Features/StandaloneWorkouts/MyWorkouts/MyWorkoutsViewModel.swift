@@ -52,6 +52,11 @@ final class MyWorkoutsViewModel {
         }
     }
 
+    /// Ids deleted (or archived) here. A load that started before a delete
+    /// would otherwise bring the row back; such ids never return from /mine,
+    /// so filtering them out for good is safe.
+    private var deletedIds: Set<String> = []
+
     // MARK: - Dependencies
     private let repository: StandaloneWorkoutRepository
     private let sessionManager: SessionManager
@@ -71,7 +76,8 @@ final class MyWorkoutsViewModel {
             hasLoadedOnce = true
         }
         do {
-            workouts = try await repository.fetchMyWorkouts()
+            let fetched = try await repository.fetchMyWorkouts()
+            workouts = fetched.filter { !deletedIds.contains($0.id) }
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {
@@ -88,6 +94,7 @@ final class MyWorkoutsViewModel {
     func delete(id: String) async -> Bool {
         do {
             try await repository.deleteWorkout(id: id)
+            deletedIds.insert(id)
             workouts.removeAll { $0.id == id }
             return true
         } catch let apiError as APIError where apiError == .unauthorized {
