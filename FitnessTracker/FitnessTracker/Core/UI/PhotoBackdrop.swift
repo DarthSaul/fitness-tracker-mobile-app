@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Scroll state behind Home's photo backdrop. Kept in its own observable so
-/// only `HomeBackdrop` re-renders as the user scrolls, not all of `HomeView`.
+/// only `PhotoBackdrop` re-renders as the user scrolls, not all of `HomeView`.
 @MainActor @Observable
-final class HomeBackdropScroll {
+final class PhotoBackdropScroll {
     /// How far the content has scrolled down (points; 0 at rest, negative
     /// while pulling to refresh).
     var offset: CGFloat = 0
@@ -28,12 +28,15 @@ final class HomeBackdropScroll {
     private static let fadeFraction: CGFloat = 0.5
 }
 
-/// Home's fixed background: a full-bleed photo that turns into a soft
-/// gradient as the user scrolls down to the feed. Apply with
-/// `.background { HomeBackdrop(scroll:) }` on the scroll container so it
-/// stays put while content scrolls over it.
-struct HomeBackdrop: View {
-    let scroll: HomeBackdropScroll
+/// The tab roots' fixed background (Home, Friends, Progress, Program): a
+/// full-bleed photo. Apply with `.background { PhotoBackdrop() }` on the
+/// scroll container so it stays put while content scrolls over it; Lists
+/// also need `.scrollContentBackground(.hidden)` to show it.
+///
+/// With a `scroll` tracker (Home) the photo turns into a soft gradient as
+/// the user scrolls down to the feed; without one it stays a photo.
+struct PhotoBackdrop: View {
+    var scroll: PhotoBackdropScroll? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     /// Asset catalog name of the photo.
@@ -44,7 +47,7 @@ struct HomeBackdrop: View {
     private static let lightBrightness: Double = 0.5
 
     var body: some View {
-        let progress = scroll.progress
+        let progress = scroll?.progress ?? 0
         ZStack {
             Color(uiColor: .systemBackground)
 

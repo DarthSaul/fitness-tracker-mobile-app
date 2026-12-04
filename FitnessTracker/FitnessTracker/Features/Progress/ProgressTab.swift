@@ -1,3 +1,5 @@
+import BlurSwiftUI
+import BlurUIKit
 import SwiftUI
 
 /// Progress tab: Overview (stats, weekly volume, exercise trends) and
@@ -73,8 +75,15 @@ private struct ProgressScreen: View {
                 .padding(.horizontal)
                 .padding(.bottom, 4)
             }
-            .background(Color(.systemBackground))
+            // Blurs the content scrolling under the pinned header while
+            // letting the photo show through.
+            .background {
+                VariableBlur(direction: .down)
+                    .passesTouchesThrough(true)
+                    .ignoresSafeArea(edges: .top)
+            }
         }
+        .background { PhotoBackdrop() }
         .toolbar(.hidden, for: .navigationBar)
         // A workout just finished (or was abandoned): refresh the overview's
         // counts so "this week" includes it. Skipped until it first loads.

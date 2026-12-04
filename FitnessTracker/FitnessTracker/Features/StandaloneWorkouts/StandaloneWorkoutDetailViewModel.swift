@@ -193,22 +193,12 @@ final class StandaloneWorkoutDetailViewModel {
         isStarting = true
         actionError = nil
         do {
-            switch blocker {
-            case .program(let session):
-                if discard {
-                    try await workoutRepository.abandonWorkout(id: session.id)
-                } else {
-                    _ = try await workoutRepository.completeWorkout(id: session.id, completedAt: nil)
-                }
-                markedCompleteStore.clear(sessionId: session.id)
-            case .standalone(let session):
-                if discard {
-                    try await repository.abandonSession(id: session.id)
-                } else {
-                    _ = try await repository.completeSession(id: session.id)
-                }
-                markedCompleteStore.clear(sessionId: session.id)
-            }
+            try await blocker.resolve(
+                discard: discard,
+                repository: repository,
+                workoutRepository: workoutRepository,
+                markedCompleteStore: markedCompleteStore
+            )
             self.blocker = nil
             isStarting = false
             return await startOrResume()
@@ -239,6 +229,40 @@ final class StandaloneWorkoutDetailViewModel {
             }
             actionError = "This workout is already in progress."
             return nil
+        }
+    }
+}
+
+extension StandaloneWorkoutDetailViewModel.Blocker {
+    /// Completes or discards the blocking workout so another can start.
+    /// Shared by every screen that enforces the one-active-workout rule.
+    ///
+    /// Completing a freestyle draft needs a `keep` choice the blocker alert
+    /// doesn't ask for: it sends `keep: false`, which keeps the session in
+    /// history but leaves My Workouts untouched.
+    @MainActor
+    func resolve(
+        discard: Bool,
+        repository: StandaloneWorkoutRepository,
+        workoutRepository: WorkoutRepository,
+        markedCompleteStore: MarkedCompleteStore
+    ) async throws {
+        switch self {
+        case .program(let session):
+            if discard {
+                try await workoutRepository.abandonWorkout(id: session.id)
+            } else {
+                _ = try await workoutRepository.completeWorkout(id: session.id, completedAt: nil)
+            }
+            markedCompleteStore.clear(sessionId: session.id)
+        case .standalone(let session):
+            if discard {
+                try await repository.abandonSession(id: session.id)
+            } else {
+                let keep: Bool? = session.standaloneWorkout.isFreestyleDraft ? false : nil
+                _ = try await repository.completeSession(id: session.id, keep: keep)
+            }
+            markedCompleteStore.clear(sessionId: session.id)
         }
     }
 }

@@ -145,12 +145,16 @@ struct SetLogSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") { dismiss() }
+                        .disabled(isSaving || isDeleting)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save") { saveAndDismiss() }
                         .disabled(isSaving || isDeleting)
                 }
             }
+            // Stays open until a pending save or delete settles, so nothing
+            // (e.g. finishing the workout) runs ahead of it.
+            .interactiveDismissDisabled(isSaving || isDeleting)
         }
     }
 

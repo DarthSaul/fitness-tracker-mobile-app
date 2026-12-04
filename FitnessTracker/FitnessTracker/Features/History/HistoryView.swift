@@ -101,6 +101,8 @@ struct HistoryView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                // Shows the tab's photo backdrop behind the rows.
+                .scrollContentBackground(.hidden)
                 // 16pt from the section control to the calendar, and between
                 // the calendar and the list — the same rhythm as Program.
                 .contentMargins(.top, 12, for: .scrollContent)

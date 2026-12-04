@@ -13,9 +13,9 @@ struct HomeView: View {
     /// matches it. Nil until today has rendered once.
     @State private var todayCardHeight: CGFloat?
     /// Scroll position for the photo backdrop. Written from geometry
-    /// callbacks; only `HomeBackdrop` reads it, so scrolling doesn't
+    /// callbacks; only `PhotoBackdrop` reads it, so scrolling doesn't
     /// re-evaluate this body.
-    @State private var backdropScroll = HomeBackdropScroll()
+    @State private var backdropScroll = PhotoBackdropScroll()
     @Environment(LiveWorkoutPresentation.self) private var liveWorkout
     @Environment(ProgramRunChanges.self) private var runChanges
     @Environment(SocialContext.self) private var socialContext
@@ -141,7 +141,7 @@ struct HomeView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
             backdropScroll.viewportHeight = $0
         }
-        .background { HomeBackdrop(scroll: backdropScroll) }
+        .background { PhotoBackdrop(scroll: backdropScroll) }
         .scrollingTitleChrome(title: "Home")
         .toolbar(.hidden, for: .navigationBar)
         .task {

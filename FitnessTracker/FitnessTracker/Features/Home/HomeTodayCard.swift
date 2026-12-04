@@ -325,14 +325,19 @@ struct PrimaryWorkoutButtonLabel: View {
     let title: String
     var background: Color = .green
     var foreground: Color = .black
+    /// Optional SF Symbol shown before the title.
+    var systemImage: String? = nil
 
     var body: some View {
-        Text(title)
-            .font(.system(size: 17, weight: .bold))
-            .foregroundStyle(foreground)
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        HStack(spacing: 8) {
+            if let systemImage { Image(systemName: systemImage) }
+            Text(title)
+        }
+        .font(.system(size: 17, weight: .bold))
+        .foregroundStyle(foreground)
+        .frame(maxWidth: .infinity)
+        .frame(height: 46)
+        .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
