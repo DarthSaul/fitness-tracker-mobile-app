@@ -622,19 +622,29 @@ struct HomeViewModelTests {
                 scheduledWorkout: self.makeScheduled(id: "sw4", week: 1, day: 1, on: nextDay)
             ))
         }
-        // The server no longer has the day anywhere.
+        // The server no longer has day 1 anywhere; day 2 sits on the old date.
         client.stub(
             .getScheduledWorkouts(userProgramId: nil, from: nil, to: nil),
-            response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: [])
+            response: ScheduledWorkoutsResponseDTO(scheduledWorkouts: [
+                makeScheduled(id: "sw2", week: 1, day: 2, on: fixedDate)
+            ])
         )
         await vm.schedule(weekNumber: 1, dayNumber: 1)
         let pending = try #require(vm.pendingRestore)
         postedDays = []
 
+        // Moving another day is refused: it could overwrite the record.
         await vm.schedule(weekNumber: 1, dayNumber: 2)
         #expect(postedDays.isEmpty)
         #expect(vm.pendingRestore == pending)
         #expect(vm.scheduleError == "Put Week 1 · Day 1 back first.")
+
+        // A fresh schedule can't create a record, so it goes ahead; even
+        // failing, it leaves the record alone.
+        await vm.schedule(weekNumber: 1, dayNumber: 3)
+        #expect(postedDays == [CalendarDay(nextDay).key])
+        #expect(vm.pendingRestore == pending)
+        postedDays = []
 
         failPosts = false
         await vm.schedule(weekNumber: 1, dayNumber: 1)
@@ -669,6 +679,36 @@ struct HomeViewModelTests {
         await vm.scheduleStandalone(workoutId: "cw1")
         #expect(vm.scheduledForSelectedDate.map(\.id) == ["sa1"])
         #expect(vm.scheduleError == nil)
+    }
+
+    @Test("a load whose schedule GET fails keeps a write confirmed meanwhile, and still reports the error")
+    func failedLoadKeepsConfirmedWrite() async throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let (vm, client) = makeViewModel(active: nil, scheduled: [])
+        await vm.load()
+        vm.selectedDate = fixedDate
+
+        let scheduleEndpoint = APIEndpoint.getScheduledWorkouts(userProgramId: nil, from: nil, to: nil)
+        client.stubHTTPError(scheduleEndpoint, status: 500)
+        client.holdNextResponse(for: scheduleEndpoint)
+        let slowLoad = Task { await vm.load() }
+        while !client.isHolding(scheduleEndpoint) { await Task.yield() }
+
+        let standalone = ScheduledWorkoutDTO(
+            id: "sa1", userProgramId: nil, weekNumber: nil, dayNumber: nil,
+            scheduledDate: CalendarDay(fixedDate), createdAt: .now, standaloneWorkoutId: "cw1",
+            standaloneWorkout: .init(id: "cw1", name: "Push Day", category: nil, origin: .user)
+        )
+        client.handlers[MockAPIClient.key(method: .post, path: "/api/scheduled-workouts")] = { _ in
+            try JSONCoding.encoder.encode(ScheduleWorkoutResponseDTO(scheduledWorkout: standalone))
+        }
+        await vm.scheduleStandalone(workoutId: "cw1")
+
+        client.release(scheduleEndpoint)
+        await slowLoad.value
+
+        #expect(vm.scheduledWorkouts.map(\.id) == ["sa1"])
+        #expect(vm.loadError != nil)
     }
 
     @Test("a load whose schedule request predates a mutation doesn't overwrite the refreshed schedule")

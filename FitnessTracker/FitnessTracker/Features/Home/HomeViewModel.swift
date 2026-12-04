@@ -321,7 +321,9 @@ final class HomeViewModel {
                 // dashboard usable — the active program / workout / sessions
                 // we just loaded are still valid; only the schedule list is missing.
                 Logger.data.error("Failed to fetch scheduled workouts: \(error)")
-                self.scheduledWorkouts = []
+                // A confirmed write since this request started is newer
+                // than "nothing loaded": keep it, but still report the failure.
+                if revision == scheduleRevision { self.scheduledWorkouts = [] }
                 self.loadError = error
             }
         } catch let apiError as APIError where apiError == .unauthorized {
@@ -342,16 +344,17 @@ final class HomeViewModel {
     func schedule(weekNumber: Int, dayNumber: Int) async {
         guard let userProgramId = activeProgram?.id else { return }
         scheduleError = nil
-        // One put-back record at a time: while one is pending, only its own
-        // day may be scheduled (that is itself a recovery). Moving another
-        // day could fail the same way and overwrite the record.
-        if let pendingRestore, !pendingRestore.isDay(userProgramId, weekNumber, dayNumber) {
-            scheduleError = "Put Week \(pendingRestore.weekNumber) · Day \(pendingRestore.dayNumber) back first."
-            return
-        }
         let target = CalendarDay(selectedDate, in: calendar)
         let existing = schedule(forWeek: weekNumber, day: dayNumber)
         if existing?.scheduledDate == target { return }
+        // One put-back record at a time. Only a move (an existing row to
+        // DELETE) can create one, so while a record is pending, moves of any
+        // other day, in any run, wait for it. Fresh schedules, and the pending
+        // day itself (a recovery in its own right), go ahead.
+        if let pendingRestore, existing != nil, !pendingRestore.isDay(userProgramId, weekNumber, dayNumber) {
+            scheduleError = "Put Week \(pendingRestore.weekNumber) · Day \(pendingRestore.dayNumber) back first."
+            return
+        }
         do {
             if let existing {
                 try await repository.unscheduleWorkout(id: existing.id)
@@ -364,7 +367,7 @@ final class HomeViewModel {
                     dayNumber: dayNumber,
                     scheduledDate: target
                 )
-                applyConfirmed { $0.append(created) }
+                applyConfirmed { $0 += self.visibleRows([created]) }
                 if pendingRestore?.isDay(userProgramId, weekNumber, dayNumber) == true {
                     pendingRestore = nil
                     restoreError = nil
@@ -410,7 +413,7 @@ final class HomeViewModel {
                 dayNumber: original.dayNumber,
                 scheduledDate: original.scheduledDate
             )
-            applyConfirmed { $0.append(restored) }
+            applyConfirmed { $0 += self.visibleRows([restored]) }
             // Only this record: a different one may have been set meanwhile.
             if pendingRestore == original {
                 pendingRestore = nil
@@ -418,6 +421,8 @@ final class HomeViewModel {
             }
         } catch {
             Logger.data.error("restore after failed move failed: \(error)")
+            // A concurrent retry may already have restored this record.
+            guard pendingRestore == original else { return }
             restoreError = "Week \(original.weekNumber) · Day \(original.dayNumber) was taken off "
                 + "\(Self.displayDate(original.scheduledDate, calendar: calendar)) and couldn't be put back."
         }
@@ -437,7 +442,7 @@ final class HomeViewModel {
                 id: workoutId,
                 scheduledDate: CalendarDay(selectedDate, in: calendar)
             )
-            applyConfirmed { $0.append(created) }
+            applyConfirmed { $0 += self.visibleRows([created]) }
             await refreshScheduled()
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
@@ -565,6 +570,12 @@ final class HomeViewModel {
     private func applyConfirmed(_ change: (inout [ScheduledWorkoutDTO]) -> Void) {
         scheduleRevision += 1
         change(&scheduledWorkouts)
+    }
+
+    /// `rows` filtered for Home as it stands now: a program-day POST that
+    /// lands after the active run changed belongs to the old run.
+    private func visibleRows(_ rows: [ScheduledWorkoutDTO]) -> [ScheduledWorkoutDTO] {
+        Self.visibleSchedule(rows, activeRunId: activeProgram?.id)
     }
 
     private func refreshScheduled() async {
