@@ -66,11 +66,12 @@ struct HomeBackdrop: View {
 
     /// Wash in the system background color so the title, calendar, date and
     /// section headers (drawn straight on the photo, not on a card) stay
-    /// legible. The photo is dark, so dark mode barely needs it; light mode
-    /// needs enough white for black text. Heaviest at the top.
+    /// legible. In dark mode it darkens the photo enough that tinted text
+    /// ("See all") reads over the lit floor mid-screen; light mode needs
+    /// enough white for black text. Heaviest at the top.
     private var readabilityScrim: some View {
         let (top, middle, bottom): (Double, Double, Double) =
-            colorScheme == .dark ? (0.45, 0.10, 0.30) : (0.72, 0.55, 0.65)
+            colorScheme == .dark ? (0.60, 0.45, 0.55) : (0.72, 0.55, 0.65)
         let base = Color(uiColor: .systemBackground)
         return LinearGradient(
             stops: [
