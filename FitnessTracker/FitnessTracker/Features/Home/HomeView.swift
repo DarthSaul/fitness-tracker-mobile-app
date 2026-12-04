@@ -12,6 +12,10 @@ struct HomeView: View {
     /// Last measured height of today's card; future dates' scheduled card
     /// matches it. Nil until today has rendered once.
     @State private var todayCardHeight: CGFloat?
+    /// Scroll position for the photo backdrop. Written from geometry
+    /// callbacks; only `HomeBackdrop` reads it, so scrolling doesn't
+    /// re-evaluate this body.
+    @State private var backdropScroll = HomeBackdropScroll()
     @Environment(LiveWorkoutPresentation.self) private var liveWorkout
     @Environment(ProgramRunChanges.self) private var runChanges
     @Environment(SocialContext.self) private var socialContext
@@ -95,6 +99,14 @@ struct HomeView: View {
                     .padding(.horizontal)
                 }
 
+                // The feed starts here: the backdrop fades from photo to
+                // gradient as this point scrolls up the screen.
+                Color.clear
+                    .frame(height: 0)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.frame(in: .named(Self.contentSpace)).minY
+                    } action: { backdropScroll.feedY = $0 }
+
                 if let friends {
                     HomeFriendsSection(viewModel: friends)
                         .padding(.top, 6)
@@ -121,7 +133,15 @@ struct HomeView: View {
                 }
             }
             .padding(.vertical, 12)
+            .coordinateSpace(name: Self.contentSpace)
+            .onGeometryChange(for: CGFloat.self) {
+                -$0.frame(in: .scrollView).minY
+            } action: { backdropScroll.offset = $0 }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+            backdropScroll.viewportHeight = $0
+        }
+        .background { HomeBackdrop(scroll: backdropScroll) }
         .scrollingTitleChrome(title: "Home")
         .toolbar(.hidden, for: .navigationBar)
         .task {
@@ -153,6 +173,8 @@ struct HomeView: View {
             ScheduleWorkoutSheet(viewModel: viewModel, standaloneRepository: standaloneRepository)
         }
     }
+
+    private static let contentSpace = "homeContent"
 
     private var formattedSelectedDate: String {
         if viewModel.isViewingToday {

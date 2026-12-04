@@ -26,7 +26,7 @@ struct HomeTodayCard: View {
 
 private struct LoadingCard: View {
     var body: some View {
-        HomeCardChrome {
+        HomeCardChrome(accent: AccentGradient.blue) {
             VStack(alignment: .leading, spacing: 10) {
                 ProgressView()
                     .controlSize(.small)
@@ -72,7 +72,7 @@ private struct ResumeCard: View {
     }
 
     var body: some View {
-        HomeCardChrome {
+        HomeCardChrome(accent: AccentGradient.green) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("In progress")
                     .font(.caption)
