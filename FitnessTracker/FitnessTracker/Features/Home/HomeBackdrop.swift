@@ -38,6 +38,10 @@ struct HomeBackdrop: View {
 
     /// Asset catalog name of the photo.
     static let imageName = "HomeBackground"
+    /// Light-mode photo adjustment: maps the photo's tones to roughly
+    /// 85–96% gray.
+    private static let lightContrast: Double = 0.35
+    private static let lightBrightness: Double = 0.5
 
     var body: some View {
         let progress = scroll.progress
@@ -51,6 +55,12 @@ struct HomeBackdrop: View {
                     Image(Self.imageName)
                         .resizable()
                         .scaledToFill()
+                        // Light mode: turn the dark photo high-key (flatten
+                        // its range, lift it toward white) so black and tinted
+                        // text read on it while it still shows detail. A plain
+                        // white wash bright enough for that hides the photo.
+                        .contrast(colorScheme == .dark ? 1 : Self.lightContrast)
+                        .brightness(colorScheme == .dark ? 0 : Self.lightBrightness)
                 }
                 .clipped()
                 .overlay(readabilityScrim)
@@ -67,11 +77,12 @@ struct HomeBackdrop: View {
     /// Wash in the system background color so the title, calendar, date and
     /// section headers (drawn straight on the photo, not on a card) stay
     /// legible. In dark mode it darkens the photo enough that tinted text
-    /// ("See all") reads over the lit floor mid-screen; light mode needs
-    /// enough white for black text. Heaviest at the top.
+    /// ("See all") reads over the lit floor mid-screen; in light mode the
+    /// photo is already lifted, so this only adds a little extra behind the
+    /// title. Heaviest at the top.
     private var readabilityScrim: some View {
         let (top, middle, bottom): (Double, Double, Double) =
-            colorScheme == .dark ? (0.75, 0.60, 0.70) : (0.72, 0.55, 0.65)
+            colorScheme == .dark ? (0.75, 0.60, 0.70) : (0.50, 0.20, 0.35)
         let base = Color(uiColor: .systemBackground)
         return LinearGradient(
             stops: [
