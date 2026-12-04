@@ -392,7 +392,7 @@ struct StandaloneLiveWorkoutView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-            .disabled(viewModel.isEditingFreestyle)
+            .disabled(viewModel.isEditingFreestyle || viewModel.isCompleting)
         }
     }
 

@@ -237,14 +237,14 @@ final class StandaloneLiveWorkoutViewModel {
                     sessionId: sessionId, setId: existing.id,
                     body: UpdateSetBody(reps: reps, weight: weight, rpe: rpe, notes: notes)
                 )
-                completedByTemplateSetId[templateSetId] = updated
+                storeLoggedSet(updated, forTemplateSetId: templateSetId)
             } else {
                 let created = try await repository.recordSet(
                     sessionId: sessionId,
                     standaloneWorkoutSetId: templateSetId,
                     reps: reps, weight: weight, rpe: rpe, notes: notes
                 )
-                completedByTemplateSetId[templateSetId] = created
+                storeLoggedSet(created, forTemplateSetId: templateSetId)
             }
             return true
         } catch let apiError as APIError where apiError == .unauthorized {
@@ -382,7 +382,9 @@ final class StandaloneLiveWorkoutViewModel {
         _ label: String,
         _ request: (StandaloneWorkoutRepository, String) async throws -> StandaloneSessionDetailResponseDTO
     ) async -> Bool {
-        guard !isEditingFreestyle else { return false }
+        // Not during a finish either: the edit would race the completion. A
+        // failed finish clears `isCompleting`, so editing comes back.
+        guard !isEditingFreestyle, !isCompleting else { return false }
         isEditingFreestyle = true
         actionError = nil
         defer { isEditingFreestyle = false }
@@ -405,6 +407,18 @@ final class StandaloneLiveWorkoutViewModel {
             actionError = APIFailure(error).message
         }
         return false
+    }
+
+    /// Records a logged set, unless a freestyle edit removed its template set
+    /// while the request was in flight (the server deleted the log with it).
+    private func storeLoggedSet(_ set: StandaloneCompletedSetDTO, forTemplateSetId id: String) {
+        if let workout {
+            let exists = workout.groups.contains { group in
+                group.exercises.contains { $0.sets.contains { $0.id == id } }
+            }
+            guard exists else { return }
+        }
+        completedByTemplateSetId[id] = set
     }
 
     private func beginSetMutation() {

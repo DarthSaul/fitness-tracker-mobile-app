@@ -368,6 +368,76 @@ struct FreestyleTests {
         await edit.value
     }
 
+    @Test("a log that lands after its exercise was removed isn't kept")
+    func lateLogForRemovedSetIsDropped() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [1, 1]))
+        let record = APIEndpoint.recordStandaloneSet(
+            sessionId: "ss1",
+            body: .prescribed(standaloneWorkoutSetId: "swe2-s1", reps: 10, weight: 45, rpe: nil, notes: nil)
+        )
+        client.stub(record, response: StandaloneCompletedSetDTO(
+            id: "cs1", standaloneWorkoutSessionId: "ss1", standaloneWorkoutSetId: "swe2-s1",
+            adhocExerciseName: nil, reps: 10, weight: 45, rpe: nil, notes: nil, completedAt: .now
+        ))
+        client.stub(.removeFreestyleExercise(sessionId: "ss1", exerciseId: "swe2"), response: makeDetail(setCounts: [1]))
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        // The log is in flight when the exercise is removed.
+        client.holdNextResponse(for: record)
+        let log = Task { await vm.logSet(templateSetId: "swe2-s1", reps: 10, weight: 45, rpe: nil, notes: nil) }
+        for _ in 0..<200 where !client.isHolding(record) { await Task.yield() }
+        #expect(client.isHolding(record))
+
+        await vm.removeFreestyleExercise(exerciseId: "swe2")
+        client.release(record)
+        _ = await log.value
+
+        #expect(vm.completedSet(forTemplateSetId: "swe2-s1") == nil)
+        #expect(!vm.hasLoggedSets)
+    }
+
+    @Test("edits are refused while a finish is in flight")
+    func editRefusedDuringFinish() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [1]))
+        let addSet = APIEndpoint.addFreestyleSet(sessionId: "ss1", exerciseId: "swe1")
+        client.stub(addSet, response: makeDetail(setCounts: [2]))
+        let complete = APIEndpoint.completeStandaloneSession(id: "ss1", body: nil)
+        client.stub(complete, response: StandaloneSessionResponseDTO(session: makeSession()))
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        client.holdNextResponse(for: complete)
+        let finish = Task { await vm.finishFreestyle(keep: true, name: nil) }
+        for _ in 0..<200 where !client.isHolding(complete) { await Task.yield() }
+        #expect(client.isHolding(complete))
+
+        await vm.addFreestyleSet(exerciseId: "swe1")
+        #expect(client.callCount(for: addSet) == 0)
+
+        client.release(complete)
+        #expect(await finish.value)
+    }
+
+    @Test("editing comes back after a finish fails")
+    func editAllowedAfterFailedFinish() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [1]))
+        let addSet = APIEndpoint.addFreestyleSet(sessionId: "ss1", exerciseId: "swe1")
+        client.stub(addSet, response: makeDetail(setCounts: [2]))
+        client.stubHTTPError(.completeStandaloneSession(id: "ss1", body: nil), status: 500)
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        #expect(await vm.finishFreestyle(keep: true, name: nil) == false)
+        await vm.addFreestyleSet(exerciseId: "swe1")
+
+        #expect(client.callCount(for: addSet) == 1)
+        #expect(vm.totalTemplateSets == 2)
+    }
+
     @Test("finishFreestyle trims the name and drops a blank one")
     func finishTrimsName() async {
         let client = MockAPIClient()
