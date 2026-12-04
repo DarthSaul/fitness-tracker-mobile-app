@@ -886,6 +886,35 @@ struct HomeViewModelTests {
         #expect(vm.activeStandaloneSessions.isEmpty)
     }
 
+    @Test("completing a freestyle draft sends keep: false")
+    func resolveCompletesDraftWithoutKeeping() async throws {
+        var draft = makeStandaloneSession(id: "ss1")
+        draft = StandaloneSessionListItemDTO(
+            id: draft.id, userId: draft.userId, standaloneWorkoutId: draft.standaloneWorkoutId,
+            status: draft.status, startedAt: draft.startedAt, completedAt: nil, notes: nil,
+            count: draft.count,
+            standaloneWorkout: StandaloneSessionListItemDTO.WorkoutRef(
+                id: "sw1", category: nil, order: nil, name: "Freestyle", isDraft: true
+            )
+        )
+        let (vm, client) = makeViewModel(activeStandalone: [draft])
+        await vm.load()
+        client.stub(
+            .completeStandaloneSession(id: "ss1", body: nil),
+            response: StandaloneSessionResponseDTO(session: StandaloneWorkoutSessionDTO(
+                id: "ss1", userId: "u1", standaloneWorkoutId: "sw1",
+                status: .completed, startedAt: .now, completedAt: .now, notes: nil
+            ))
+        )
+
+        #expect(await vm.resolveStandaloneSessions(discard: false))
+        let sent = client.sentEndpoints.compactMap { endpoint -> CompleteStandaloneSessionBody?? in
+            if case .completeStandaloneSession(_, let body) = endpoint { return .some(body) }
+            return nil
+        }
+        #expect(sent == [CompleteStandaloneSessionBody(keep: false)])
+    }
+
     @Test("a mid-loop failure keeps only the unresolved sessions for retry")
     func resolvePartialFailure() async throws {
         let (vm, client) = makeViewModel(activeStandalone: [

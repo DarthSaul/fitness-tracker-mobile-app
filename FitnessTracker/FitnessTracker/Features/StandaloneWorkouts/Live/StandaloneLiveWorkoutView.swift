@@ -115,8 +115,8 @@ struct StandaloneLiveWorkoutView: View {
     private func finishFreestyle(keep: Bool) {
         // Captured before finishing: the summary reflects the workout as the
         // user finished it.
-        let summary = viewModel.completionSummary
         let name = freestyleName
+        let summary = viewModel.freestyleCompletionSummary(name: name)
         Task {
             guard await viewModel.finishFreestyle(keep: keep, name: name) else { return }
             if let summary {

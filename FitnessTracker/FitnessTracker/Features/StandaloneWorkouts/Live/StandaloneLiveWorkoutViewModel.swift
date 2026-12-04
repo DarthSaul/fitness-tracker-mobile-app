@@ -99,6 +99,23 @@ final class StandaloneLiveWorkoutViewModel {
         return .standalone(sessionId: sessionId, workoutName: workoutDisplayName, completedSets: allCompletedSets)
     }
 
+    /// The share prompt's highlights for a freestyle finish, titled with the
+    /// name being sent (a blank one keeps the current name, as the server does).
+    func freestyleCompletionSummary(name: String?) -> WorkoutCompletionSummary? {
+        guard session != nil else { return nil }
+        return .standalone(
+            sessionId: sessionId,
+            workoutName: Self.freestyleName(name) ?? workoutDisplayName,
+            completedSets: allCompletedSets
+        )
+    }
+
+    /// The trimmed name, or nil when blank (the server then keeps the name).
+    nonisolated static func freestyleName(_ name: String?) -> String? {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     func completedSet(forTemplateSetId id: String) -> StandaloneCompletedSetDTO? {
         completedByTemplateSetId[id]
     }
@@ -339,24 +356,29 @@ final class StandaloneLiveWorkoutViewModel {
 
     /// Removes an exercise along with every set logged against it.
     func removeFreestyleExercise(exerciseId: String) async {
-        await editFreestyle("removeFreestyleExercise") { repository, sessionId in
+        let removed = await editFreestyle("removeFreestyleExercise") { repository, sessionId in
             try await repository.removeFreestyleExercise(sessionId: sessionId, exerciseId: exerciseId)
         }
+        // A failed or skipped removal leaves the exercise, and its mark, in place.
+        guard removed else { return }
         markedCompleteExerciseIds.remove(exerciseId)
         markedCompleteStore.save(markedCompleteExerciseIds, sessionId: sessionId)
     }
 
     /// Runs one building route and redraws from its `{ session, workout }`.
+    /// Returns false when skipped (another edit in flight) or failed.
+    @discardableResult
     private func editFreestyle(
         _ label: String,
         _ request: (StandaloneWorkoutRepository, String) async throws -> StandaloneSessionDetailResponseDTO
-    ) async {
-        guard !isEditingFreestyle else { return }
+    ) async -> Bool {
+        guard !isEditingFreestyle else { return false }
         isEditingFreestyle = true
         actionError = nil
         defer { isEditingFreestyle = false }
         do {
             apply(try await request(repository, sessionId))
+            return true
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {
@@ -365,6 +387,7 @@ final class StandaloneLiveWorkoutViewModel {
             // session was finished elsewhere).
             actionError = APIFailure(error).message
         }
+        return false
     }
 
     /// Finishes a freestyle session. `keep` saves it to My Workouts; a
@@ -374,11 +397,9 @@ final class StandaloneLiveWorkoutViewModel {
         isCompleting = true
         actionError = nil
         defer { isCompleting = false }
-        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             try await repository.finishFreestyle(
-                sessionId: sessionId, keep: keep,
-                name: (trimmed?.isEmpty ?? true) ? nil : trimmed
+                sessionId: sessionId, keep: keep, name: Self.freestyleName(name)
             )
             markedCompleteStore.clear(sessionId: sessionId)
             return true

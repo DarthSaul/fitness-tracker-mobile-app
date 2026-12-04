@@ -291,6 +291,32 @@ struct FreestyleTests {
         #expect(vm.workout?.groups.count == 1)
     }
 
+    @Test("a failed removal keeps the exercise's completed mark")
+    func failedRemovalKeepsMark() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [2]))
+        client.stubHTTPError(.removeFreestyleExercise(sessionId: "ss1", exerciseId: "swe1"), status: 500)
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+        vm.toggleMarkedComplete(exerciseId: "swe1")
+
+        await vm.removeFreestyleExercise(exerciseId: "swe1")
+
+        #expect(vm.isMarkedComplete(exerciseId: "swe1"))
+        #expect(vm.actionError != nil)
+    }
+
+    @Test("the freestyle share summary uses the name being saved")
+    func summaryUsesChosenName() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [1]))
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        #expect(vm.freestyleCompletionSummary(name: "  Hotel gym ")?.title == "Hotel gym")
+        #expect(vm.freestyleCompletionSummary(name: "   ")?.title == "Freestyle · Dec 3, 2026")
+    }
+
     @Test("finishFreestyle trims the name and drops a blank one")
     func finishTrimsName() async {
         let client = MockAPIClient()
