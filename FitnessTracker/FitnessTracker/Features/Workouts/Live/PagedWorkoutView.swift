@@ -1,3 +1,5 @@
+import BlurSwiftUI
+import BlurUIKit
 import SwiftUI
 
 /// Page indexing for the "One at a time" layout: an optional warm-up page
@@ -97,32 +99,21 @@ struct PagedWorkoutView<ExerciseContent: View, FinishContent: View>: View {
         }
     }
 
-    /// Dots over a blur that fades in from clear, so cards scrolling
-    /// underneath soften rather than collide with them. A uniform material
-    /// strip read as a flat grey bar (with nothing under it, it only tints the
-    /// page background); masking it to a gradient leaves no hard top edge and
-    /// keeps the blur where the dots sit. The blur reaches `dotsFadeHeight`
-    /// above the row so the fade has room. Sits 2pt below center by design.
+    /// Dots over a progressive blur rising from the bottom edge, so cards
+    /// scrolling underneath dissolve rather than collide with them: the
+    /// bottom-edge twin of the tab roots' top-edge blur (`ScrollingTitleChrome`).
+    /// It reaches `dotsFadeHeight` above the row so the ramp has room, and
+    /// has no tint of its own, so with nothing behind it there's no bar.
+    /// Sits 2pt below center by design.
     private var dotsRow: some View {
         BlockProgressDots(viewModel: viewModel, pages: pages, currentPage: currentPage)
             .padding(.top, PagedMetrics.dotsVerticalPadding + PagedMetrics.dotsNudgeDown)
             .padding(.bottom, PagedMetrics.dotsVerticalPadding - PagedMetrics.dotsNudgeDown)
             .frame(maxWidth: .infinity)
             .background(alignment: .bottom) {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
+                VariableBlur(direction: .up)
+                    .passesTouchesThrough(true)
                     .frame(height: PagedMetrics.dotsRowHeight + PagedMetrics.dotsFadeHeight)
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.55)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                    .allowsHitTesting(false)
             }
     }
 
