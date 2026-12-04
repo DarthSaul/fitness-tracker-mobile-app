@@ -96,5 +96,8 @@ nonisolated struct StandaloneSessionDetailResponseDTO: Codable, Sendable, Equata
         let completedAt: Date?
         let notes: String?
         let completedSets: [StandaloneCompletedSetDTO]
+        /// The owner's private rating; nil when unrated or from an older
+        /// server that omits it. Defaulted for memberwise-init call sites.
+        var rating: WorkoutRatingDTO? = nil
     }
 }

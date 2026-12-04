@@ -8,6 +8,8 @@ final class StandaloneSessionDetailViewModel {
     let sessionId: String
 
     var detail: StandaloneSessionDetailResponseDTO?
+    /// Created on the first load, from the session's rating.
+    private(set) var ratingEditor: WorkoutRatingEditor?
     var isLoading = false
     var loadError: Error?
 
@@ -25,7 +27,16 @@ final class StandaloneSessionDetailViewModel {
         loadError = nil
         defer { isLoading = false }
         do {
-            detail = try await repository.fetchSession(id: sessionId)
+            let loaded = try await repository.fetchSession(id: sessionId)
+            detail = loaded
+            if ratingEditor == nil {
+                ratingEditor = WorkoutRatingEditor(
+                    session: .standalone(sessionId: loaded.session.id),
+                    rating: loaded.session.rating,
+                    repository: repository.ratingRepository,
+                    onUnauthorized: { [sessionManager] in await sessionManager.signOut() }
+                )
+            }
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {

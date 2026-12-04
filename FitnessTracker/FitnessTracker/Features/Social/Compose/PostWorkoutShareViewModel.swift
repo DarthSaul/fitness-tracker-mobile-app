@@ -20,6 +20,14 @@ nonisolated struct WorkoutCompletionSummary: Equatable, Sendable {
         [title, position].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// The session to rate on the share prompt.
+    var ratedSession: RatedSession {
+        switch share {
+        case .program(let id): return .program(sessionId: id)
+        case .standalone(let id): return .standalone(sessionId: id)
+        }
+    }
+
     var formattedVolume: String {
         volumeLbs >= 1000 ? String(format: "%.1fk", volumeLbs / 1000) : String(format: "%.0f", volumeLbs)
     }

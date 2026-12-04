@@ -22,6 +22,8 @@ struct WorkoutDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { editToolbar }
             .task { await viewModel.load() }
+            // Catches a comment typed and left without the field losing focus.
+            .onDisappear { viewModel.ratingEditor?.save() }
     }
 
     @ToolbarContentBuilder
@@ -75,6 +77,17 @@ struct WorkoutDetailView: View {
             if let completedAt = workout.session.completedAt {
                 Section {
                     LabeledContent("Completed", value: formattedDate(completedAt))
+                }
+            }
+
+            // PUT 409s unless COMPLETED; an EDITING session keeps its rating
+            // but can't change it until it's completed again.
+            if workout.session.status == .completed, let editor = viewModel.ratingEditor {
+                Section {
+                    WorkoutRatingControls(editor: editor)
+                        .padding(.vertical, 4)
+                } header: {
+                    Text("Your rating")
                 }
             }
 
