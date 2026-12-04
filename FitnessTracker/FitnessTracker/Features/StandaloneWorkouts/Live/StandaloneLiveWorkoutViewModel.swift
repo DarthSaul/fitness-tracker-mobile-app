@@ -45,6 +45,12 @@ final class StandaloneLiveWorkoutViewModel {
     /// In-flight guard for the freestyle building routes, so rapid taps don't
     /// add the same exercise or set twice.
     private(set) var isEditingFreestyle = false
+    /// Prescribed-set logs/un-logs in flight, and a counter bumped as each
+    /// starts. A freestyle edit's `{ session, workout }` snapshot may predate
+    /// a set logged meanwhile, so `editFreestyle` keeps the local buckets
+    /// whenever either moved during its request.
+    private var setMutationsInFlight = 0
+    private var setMutationRevision = 0
     var loadError: String?
     var actionError: String?
 
@@ -223,6 +229,8 @@ final class StandaloneLiveWorkoutViewModel {
         reps: Int?, weight: Double?, rpe: Double?, notes: String?
     ) async -> Bool {
         actionError = nil
+        beginSetMutation()
+        defer { setMutationsInFlight -= 1 }
         do {
             if let existing = completedByTemplateSetId[templateSetId] {
                 let updated = try await repository.updateSet(
@@ -258,6 +266,8 @@ final class StandaloneLiveWorkoutViewModel {
     func deleteLoggedSet(templateSetId: String) async -> Bool {
         guard let existing = completedByTemplateSetId[templateSetId] else { return false }
         actionError = nil
+        beginSetMutation()
+        defer { setMutationsInFlight -= 1 }
         do {
             try await repository.deleteSet(sessionId: sessionId, setId: existing.id)
             completedByTemplateSetId.removeValue(forKey: templateSetId)
@@ -376,8 +386,15 @@ final class StandaloneLiveWorkoutViewModel {
         isEditingFreestyle = true
         actionError = nil
         defer { isEditingFreestyle = false }
+        let revision = setMutationRevision
+        let setMutationWasInFlight = setMutationsInFlight > 0
         do {
-            apply(try await request(repository, sessionId))
+            let response = try await request(repository, sessionId)
+            if setMutationWasInFlight || setMutationRevision != revision {
+                applyKeepingLoggedSets(response)
+            } else {
+                apply(response)
+            }
             return true
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
@@ -390,10 +407,26 @@ final class StandaloneLiveWorkoutViewModel {
         return false
     }
 
+    private func beginSetMutation() {
+        setMutationsInFlight += 1
+        setMutationRevision += 1
+    }
+
+    /// Adopts an edit's workout but not its logged sets, which may predate a
+    /// set logged during the request. Sets on template sets the edit removed
+    /// are dropped, as the server dropped them.
+    private func applyKeepingLoggedSets(_ response: StandaloneSessionDetailResponseDTO) {
+        session = response.session
+        workout = response.workout
+        let liveSetIds = Set(response.workout.groups.flatMap { $0.exercises.flatMap { $0.sets.map(\.id) } })
+        completedByTemplateSetId = completedByTemplateSetId.filter { liveSetIds.contains($0.key) }
+    }
+
     /// Finishes a freestyle session. `keep` saves it to My Workouts; a
     /// non-blank `name` renames it either way. Returns true on success.
+    /// Refused while an edit is in flight, so the finish can't overtake it.
     func finishFreestyle(keep: Bool, name: String?) async -> Bool {
-        guard !isCompleting else { return false }
+        guard !isCompleting, !isEditingFreestyle else { return false }
         isCompleting = true
         actionError = nil
         defer { isCompleting = false }

@@ -317,6 +317,57 @@ struct FreestyleTests {
         #expect(vm.freestyleCompletionSummary(name: "   ")?.title == "Freestyle · Dec 3, 2026")
     }
 
+    @Test("a set logged while an edit is in flight survives the edit's older snapshot")
+    func setLoggedDuringEditSurvives() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [1]))
+        let addSet = APIEndpoint.addFreestyleSet(sessionId: "ss1", exerciseId: "swe1")
+        // The edit's snapshot is taken before the set below is logged.
+        client.stub(addSet, response: makeDetail(setCounts: [2]))
+        client.stub(
+            .recordStandaloneSet(sessionId: "ss1", body: .prescribed(standaloneWorkoutSetId: "swe1-s1", reps: 10, weight: 45, rpe: nil, notes: nil)),
+            response: StandaloneCompletedSetDTO(
+                id: "cs1", standaloneWorkoutSessionId: "ss1", standaloneWorkoutSetId: "swe1-s1",
+                adhocExerciseName: nil, reps: 10, weight: 45, rpe: nil, notes: nil, completedAt: .now
+            )
+        )
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        client.holdNextResponse(for: addSet)
+        let edit = Task { await vm.addFreestyleSet(exerciseId: "swe1") }
+        for _ in 0..<200 where !client.isHolding(addSet) { await Task.yield() }
+        #expect(client.isHolding(addSet))
+
+        #expect(await vm.logSet(templateSetId: "swe1-s1", reps: 10, weight: 45, rpe: nil, notes: nil))
+        client.release(addSet)
+        await edit.value
+
+        #expect(vm.totalTemplateSets == 2)
+        #expect(vm.completedSet(forTemplateSetId: "swe1-s1")?.id == "cs1")
+    }
+
+    @Test("finishing is refused while an edit is in flight")
+    func finishRefusedDuringEdit() async {
+        let client = MockAPIClient()
+        client.stub(.getStandaloneSession(id: "ss1"), response: makeDetail(setCounts: [1]))
+        let addSet = APIEndpoint.addFreestyleSet(sessionId: "ss1", exerciseId: "swe1")
+        client.stub(addSet, response: makeDetail(setCounts: [2]))
+        client.stub(.completeStandaloneSession(id: "ss1", body: nil), response: StandaloneSessionResponseDTO(session: makeSession()))
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        client.holdNextResponse(for: addSet)
+        let edit = Task { await vm.addFreestyleSet(exerciseId: "swe1") }
+        for _ in 0..<200 where !client.isHolding(addSet) { await Task.yield() }
+
+        #expect(await vm.finishFreestyle(keep: true, name: nil) == false)
+        #expect(client.callCount(for: .completeStandaloneSession(id: "ss1", body: nil)) == 0)
+
+        client.release(addSet)
+        await edit.value
+    }
+
     @Test("finishFreestyle trims the name and drops a blank one")
     func finishTrimsName() async {
         let client = MockAPIClient()

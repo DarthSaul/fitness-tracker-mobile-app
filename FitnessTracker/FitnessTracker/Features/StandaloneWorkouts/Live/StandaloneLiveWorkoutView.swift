@@ -428,7 +428,10 @@ struct StandaloneLiveWorkoutView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(viewModel.isCompleting || (viewModel.isFreestyle && !viewModel.hasLoggedSets))
+            .disabled(
+                viewModel.isCompleting
+                    || (viewModel.isFreestyle && (!viewModel.hasLoggedSets || viewModel.isEditingFreestyle))
+            )
             // Edge-to-edge standalone button (not part of the card above).
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
