@@ -137,4 +137,11 @@ final class SocialRepository {
     func updateMe(_ body: UpdateMeBody) async throws -> UserProfile {
         try await apiClient.send(.updateMe(body))
     }
+
+    // MARK: - Terms of Use
+
+    /// Accepts `version`, the `currentVersion` the terms screen showed.
+    func acceptTerms(version: String) async throws -> TermsStatus {
+        try await apiClient.send(.acceptTerms(AcceptTermsBody(version: version)))
+    }
 }

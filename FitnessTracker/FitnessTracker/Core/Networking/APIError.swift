@@ -74,9 +74,26 @@ nonisolated enum APIError: Error, LocalizedError, Equatable {
         return envelope?.data?.code
     }
 
+    /// `data.currentVersion` on the Terms of Use errors (`403
+    /// terms_not_accepted`, `409 terms_version_outdated`).
+    static func decodeTermsCurrentVersion(from data: Data) -> String? {
+        guard !data.isEmpty else { return nil }
+        let envelope = try? JSONDecoder().decode(ServerErrorCodeEnvelope.self, from: data)
+        return envelope?.data?.currentVersion
+    }
+
+    /// A gated route refused because the caller hasn't accepted the current
+    /// terms (only once server enforcement is on). Checks `data.code`, since
+    /// other routes `403` for other reasons.
+    var isTermsNotAccepted: Bool {
+        guard case .httpError(403, _, let data) = self else { return false }
+        return Self.decodeServerErrorCode(from: data) == "terms_not_accepted"
+    }
+
     private struct ServerErrorCodeEnvelope: Decodable {
         struct Details: Decodable {
             let code: String?
+            let currentVersion: String?
         }
         let data: Details?
     }

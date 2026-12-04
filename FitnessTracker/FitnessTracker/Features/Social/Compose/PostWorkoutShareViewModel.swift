@@ -92,20 +92,20 @@ final class PostWorkoutShareViewModel {
 
     private let context: SocialContext
     private let historyRepository: HistoryRepository
-    /// The App Store Guideline 1.2 terms-of-use seam, as in the composer.
-    private let canPost: @MainActor () -> Bool
+    /// The Terms of Use gate for sharing and photo uploads.
+    let terms: TermsPrompt
 
     init(
         summary: WorkoutCompletionSummary,
         context: SocialContext,
-        historyRepository: HistoryRepository,
-        canPost: @escaping @MainActor () -> Bool = { true }
+        historyRepository: HistoryRepository
     ) {
         self.summary = summary
         self.context = context
-        self.photoAttachments = PhotoAttachments(context: context)
+        let terms = TermsPrompt(context: context)
+        self.terms = terms
+        self.photoAttachments = PhotoAttachments(context: context, terms: terms)
         self.historyRepository = historyRepository
-        self.canPost = canPost
     }
 
     // MARK: - Loading
@@ -162,16 +162,19 @@ final class PostWorkoutShareViewModel {
     /// Posts the workout with the caption and photos. Returns whether the prompt can
     /// close (shared, or already shared before).
     func share() async -> Bool {
-        guard canShare, canPost() else { return false }
+        guard canShare, await terms.requireAcceptance(), canShare else { return false }
         isSharing = true
         errorMessage = nil
         defer { isSharing = false }
+        let body = CreatePostBody(
+            body: caption,
+            photoIds: photoAttachments.uploadedPhotoIds,
+            sharing: summary.share
+        )
         do {
-            let post = try await context.repository.createPost(CreatePostBody(
-                body: caption,
-                photoIds: photoAttachments.uploadedPhotoIds,
-                sharing: summary.share
-            ))
+            guard let post = try await terms.retryingIfNotAccepted({
+                try await context.repository.createPost(body)
+            }) else { return false }
             context.events.send(.postCreated(post))
             didShare = true
             return true

@@ -31,15 +31,15 @@ final class ComposeViewModel {
     private(set) var didPost = false
 
     private let context: SocialContext
-    /// The App Store Guideline 1.2 terms-of-use seam. No API exists yet, so
-    /// it always allows posting; when one ships this gates the first post.
-    private let canPost: @MainActor () -> Bool
+    /// The Terms of Use gate for posting and photo uploads.
+    let terms: TermsPrompt
 
-    init(context: SocialContext, workout: AttachedWorkout? = nil, canPost: @escaping @MainActor () -> Bool = { true }) {
+    init(context: SocialContext, workout: AttachedWorkout? = nil) {
         self.context = context
-        self.photoAttachments = PhotoAttachments(context: context)
+        let terms = TermsPrompt(context: context)
+        self.terms = terms
+        self.photoAttachments = PhotoAttachments(context: context, terms: terms)
         self.workout = workout
-        self.canPost = canPost
     }
 
     // MARK: - Caption
@@ -78,14 +78,16 @@ final class ComposeViewModel {
     /// Returns whether it posted.
     @discardableResult
     func submit() async -> Bool {
-        guard canSubmit, canPost() else { return false }
+        guard canSubmit, await terms.requireAcceptance(), canSubmit else { return false }
         isPosting = true
         errorMessage = nil
         defer { isPosting = false }
 
         let body = CreatePostBody(body: caption, photoIds: photoAttachments.uploadedPhotoIds, sharing: workout?.share)
         do {
-            let post = try await context.repository.createPost(body)
+            guard let post = try await terms.retryingIfNotAccepted({
+                try await context.repository.createPost(body)
+            }) else { return false }
             context.events.send(.postCreated(post))
             didPost = true
             return true

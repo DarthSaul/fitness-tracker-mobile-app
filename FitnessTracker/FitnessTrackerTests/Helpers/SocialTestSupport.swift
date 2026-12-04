@@ -16,6 +16,22 @@ struct SocialTestHarness {
         sessionManager._setAuthStateForTesting(.authenticated(userId: userId))
         sessionManager.apiClient = client
         context = SocialContext(repository: SocialRepository(apiClient: client), sessionManager: sessionManager)
+        // Signed in with the current Terms of Use accepted, so gated actions
+        // (posting, photo uploads, setting a bio) go straight through. Tests
+        // of the gate itself call `setTerms(accepted: false)`.
+        sessionManager.applyProfile(UserProfile(id: userId, email: "\(userId)@example.com", name: nil, avatarUrl: nil))
+        setTerms(accepted: true)
+    }
+
+    nonisolated static let termsVersion = "2026-12-03"
+
+    func setTerms(accepted: Bool, version: String = termsVersion) {
+        sessionManager.applyTerms(TermsStatus(
+            currentVersion: version,
+            acceptedVersion: accepted ? version : nil,
+            acceptedAt: accepted ? "2026-12-04T03:36:18.488Z" : nil,
+            accepted: accepted
+        ))
     }
 
     /// Endpoints of one kind that were sent, e.g. `sent { if case .follow(let b) = $0 { b } else { nil } }`.

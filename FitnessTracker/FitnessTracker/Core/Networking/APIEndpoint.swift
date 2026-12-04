@@ -33,6 +33,9 @@ enum APIEndpoint {
     /// device tokens in one operation — do NOT follow up with `.logout` or
     /// `.unregisterDevice` (both would 401 against the deleted account).
     case deleteAccount
+    /// POST /api/terms/accept with the `currentVersion` the terms screen
+    /// showed. Idempotent; `409 terms_version_outdated` if the terms changed.
+    case acceptTerms(AcceptTermsBody)
 
     // Programs
     case getPrograms
@@ -208,6 +211,7 @@ extension APIEndpoint {
         case .getMe: return "/api/auth/me"
         case .updateMe: return "/api/auth/me"
         case .deleteAccount: return "/api/auth/me"
+        case .acceptTerms: return "/api/terms/accept"
 
         // Programs
         case .getPrograms: return "/api/programs"
@@ -372,7 +376,7 @@ extension APIEndpoint {
 
         case .appleSignIn, .googleSignIn, .emailSignIn, .emailSignUp,
              .resendConfirmationEmail, .requestPasswordReset,
-             .refreshToken, .logout,
+             .refreshToken, .logout, .acceptTerms,
              .saveProgram,
              .scheduleWorkout,
              .createWorkout, .recordSet, .addExtraSet, .swapExercise, .addAdHocSet,
@@ -426,6 +430,7 @@ extension APIEndpoint {
         case .refreshToken(let b): return b
         case .logout(let b): return b
         case .updateMe(let b): return b
+        case .acceptTerms(let b): return b
         case .saveProgram(let id): return SaveProgramBody(programId: id)
         case .scheduleWorkout(let b): return b
         case .createWorkout(let b): return b
@@ -859,6 +864,11 @@ nonisolated struct UpdateMeBody: Encodable, Sendable, Equatable {
     /// 1–7. Setting it leaves `weeklyWorkoutGoalEnabled` alone.
     var weeklyWorkoutGoal: Int?
     var weekStartDay: WeekStartDay?
+}
+
+/// POST /api/terms/accept.
+nonisolated struct AcceptTermsBody: Encodable, Sendable, Equatable {
+    let version: String
 }
 
 /// POST /api/following.

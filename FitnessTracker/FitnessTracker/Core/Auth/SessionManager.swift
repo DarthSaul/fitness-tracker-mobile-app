@@ -91,6 +91,24 @@ final class SessionManager {
         userProfile = profile
     }
 
+    /// Stores a `POST /api/terms/accept` response in the cached profile.
+    func applyTerms(_ terms: TermsStatus) {
+        userProfile?.terms = terms
+    }
+
+    /// A gated route refused with `403 terms_not_accepted`: the cached
+    /// acceptance is stale. Marks `currentVersion` as not yet accepted so the
+    /// terms screen shows (and accepts) the version the server named.
+    func markTermsNotAccepted(currentVersion: String) {
+        let previous = userProfile?.terms
+        userProfile?.terms = TermsStatus(
+            currentVersion: currentVersion,
+            acceptedVersion: previous?.acceptedVersion,
+            acceptedAt: previous?.acceptedAt,
+            accepted: false
+        )
+    }
+
     /// The signed-in user's id, for "My profile" and `isMine` checks.
     var currentUserId: String? {
         if case .authenticated(let userId) = authState { return userId }

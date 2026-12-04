@@ -44,11 +44,15 @@ final class EditProfileViewModel {
     private let originalUsername: String
     private let originalBio: String
     private let context: SocialContext
+    /// The Terms of Use gate for setting a non-empty bio (clearing one isn't
+    /// gated).
+    let terms: TermsPrompt
     private let debounce: Duration
     private var checkTask: Task<Void, Never>?
 
     init(context: SocialContext, debounce: Duration = .milliseconds(400)) {
         self.context = context
+        self.terms = TermsPrompt(context: context)
         self.debounce = debounce
         let profile = context.sessionManager.userProfile
         originalUsername = profile?.username ?? ""
@@ -125,8 +129,14 @@ final class EditProfileViewModel {
         }
     }
 
+    /// Setting a non-empty bio needs the Terms of Use accepted.
+    private var setsBio: Bool { bioChanged && !trimmedBio.isEmpty }
+
     func save() async -> Bool {
         guard canSave else { return false }
+        if setsBio {
+            guard await terms.requireAcceptance(), canSave else { return false }
+        }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
@@ -135,7 +145,11 @@ final class EditProfileViewModel {
         // "" clears the bio (the server treats it like null).
         if bioChanged { body.bio = trimmedBio }
         do {
-            let saved = try await context.repository.updateMe(body)
+            // Only a gated save can get `403 terms_not_accepted`, so wrapping
+            // every save changes nothing for the others.
+            guard let saved = try await terms.retryingIfNotAccepted({
+                try await context.repository.updateMe(body)
+            }) else { return false }
             context.sessionManager.applyProfile(saved)
             didSave = true
             return true
