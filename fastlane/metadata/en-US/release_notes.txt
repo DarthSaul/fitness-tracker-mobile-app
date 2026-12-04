@@ -1,1 +1,11 @@
-Bug fixes and performance improvements.
+New in this build:
+
+- Custom workouts: build your own workouts and schedule them on any day, with or without a program.
+- Freestyle workouts: start a workout on the fly and log whatever you do.
+- Paged workout view: step through a live workout one exercise at a time.
+- Workout ratings: give a completed workout a thumbs up or down and an optional note. Ratings are private to you.
+- Photo backdrops: Home and the other tabs now have a photo header that fades into a gradient as you scroll.
+- Rename workouts whenever you like, copy your previous sets more precisely, and zoom photos more smoothly.
+- Friends: you'll be asked to accept the terms of use before your first post.
+
+Please try creating a custom or freestyle workout, completing it in the paged view and rating it afterwards. Tell us about anything that feels off.
