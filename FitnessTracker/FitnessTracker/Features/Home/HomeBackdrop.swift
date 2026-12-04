@@ -34,6 +34,7 @@ final class HomeBackdropScroll {
 /// stays put while content scrolls over it.
 struct HomeBackdrop: View {
     let scroll: HomeBackdropScroll
+    @Environment(\.colorScheme) private var colorScheme
 
     /// Asset catalog name of the photo.
     static let imageName = "HomeBackground"
@@ -63,29 +64,33 @@ struct HomeBackdrop: View {
         .accessibilityHidden(true)
     }
 
-    /// Light wash so the title, date and section headers (drawn straight on
-    /// the photo, not on a card) stay legible. Heaviest at the top.
+    /// Wash in the system background color so the title, calendar, date and
+    /// section headers (drawn straight on the photo, not on a card) stay
+    /// legible. The photo is dark, so dark mode barely needs it; light mode
+    /// needs enough white for black text. Heaviest at the top.
     private var readabilityScrim: some View {
-        LinearGradient(
+        let (top, middle, bottom): (Double, Double, Double) =
+            colorScheme == .dark ? (0.45, 0.10, 0.30) : (0.72, 0.55, 0.65)
+        let base = Color(uiColor: .systemBackground)
+        return LinearGradient(
             stops: [
-                .init(color: Color(uiColor: .systemBackground).opacity(0.55), location: 0),
-                .init(color: Color(uiColor: .systemBackground).opacity(0.15), location: 0.35),
-                .init(color: Color(uiColor: .systemBackground).opacity(0.35), location: 1),
+                .init(color: base.opacity(top), location: 0),
+                .init(color: base.opacity(middle), location: 0.4),
+                .init(color: base.opacity(bottom), location: 1),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    /// What the photo turns into behind the feed.
+    /// What the photo turns into behind the feed: a monochrome fade matching
+    /// the photo's tones (charcoal to black in dark mode, light gray to white
+    /// in light mode).
     private var gradient: some View {
-        ZStack {
-            Color(uiColor: .systemBackground)
-            LinearGradient(
-                colors: [Color.accentColor.opacity(0.30), Color.accentColor.opacity(0.05)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
+        LinearGradient(
+            colors: [Color(uiColor: .systemGray5), Color(uiColor: .systemBackground)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 }
