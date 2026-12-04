@@ -142,7 +142,7 @@ struct ComposeSheet: View {
     private var attachChips: some View {
         HStack(spacing: 8) {
             Button {
-                Task { await pickPhotos() }
+                Task { if await viewModel.photoAttachments.requestPicker() { showPhotoPicker = true } }
             } label: {
                 Label("Photo", systemImage: "photo")
             }
@@ -150,11 +150,6 @@ struct ComposeSheet: View {
             .disabled(viewModel.remainingPhotoSlots == 0)
         }
         .padding(.leading, 52)
-    }
-
-    /// Uploading a photo needs the terms accepted, so ask before the picker.
-    private func pickPhotos() async {
-        if await viewModel.terms.requireAcceptance() { showPhotoPicker = true }
     }
 
     // MARK: Footer

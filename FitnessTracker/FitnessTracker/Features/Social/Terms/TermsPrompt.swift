@@ -63,6 +63,12 @@ final class TermsPrompt {
     /// be unaccepted. Dismissible, and nothing waits on the answer: the
     /// gated actions still ask on their own if the user picks Not Now.
     func offerIfNeeded() {
+        // Accepted through another screen's prompt while this offer was up
+        // or queued: withdraw it rather than ask again.
+        if isAccepted, isPresented, waiting == nil {
+            isPresented = false
+            return
+        }
         guard !hasOffered, let terms, !terms.accepted, !isPresented else { return }
         hasOffered = true
         errorMessage = nil

@@ -60,6 +60,12 @@ final class PhotoAttachments {
 
     // MARK: - Adding and removing
 
+    /// Call before opening the photo picker: uploading a post photo needs the
+    /// Terms of Use accepted, so this asks first. Open the picker only on true.
+    func requestPicker() async -> Bool {
+        await terms.requireAcceptance()
+    }
+
     /// Processes and uploads picked images, in pick order. Placeholders for
     /// every accepted image are added up front, before any await, so an
     /// overlapping pick sees those slots as taken and can't exceed the limit.

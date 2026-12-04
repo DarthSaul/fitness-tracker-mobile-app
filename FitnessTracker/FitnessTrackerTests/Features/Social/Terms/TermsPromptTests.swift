@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import FitnessTracker
 
 @Suite("Terms of Use gate")
@@ -160,6 +161,86 @@ struct TermsPromptTests {
         #expect(!error.isTermsNotAccepted)
     }
 
+    @Test("the 404 path resumes the gate with false and signs out")
+    func accountGone() async {
+        let harness = SocialTestHarness()
+        harness.setTerms(accepted: false)
+        harness.client.stubHTTPError(acceptEndpoint, status: 404)
+        let prompt = TermsPrompt(context: harness.context)
+
+        let gate = Task { await prompt.requireAcceptance() }
+        await waitForSheet(prompt)
+        await prompt.accept()
+
+        #expect(await gate.value == false, "the gated task doesn't hang")
+        #expect(harness.sessionManager.authState == .unauthenticated)
+    }
+
+    @Test("unknown terms that load as accepted resume the gate without an Agree tap")
+    func loadsAsAccepted() async {
+        let harness = SocialTestHarness()
+        // A profile from before terms existed: terms unknown.
+        harness.sessionManager.applyProfile(UserProfile(id: "user-me", email: "me@example.com", name: nil, avatarUrl: nil))
+        harness.client.stubJSON(.getMe, #"""
+        {"id":"user-me","email":"me@example.com","name":null,"avatarUrl":null,
+         "terms":{"currentVersion":"2026-12-03","acceptedVersion":"2026-12-03","acceptedAt":"2026-12-04T03:36:18.488Z","accepted":true}}
+        """#)
+        let prompt = TermsPrompt(context: harness.context)
+
+        let gate = Task { await prompt.requireAcceptance() }
+        await waitForSheet(prompt)
+        await prompt.loadIfNeeded()
+        #expect(!prompt.isPresented)
+        prompt.sheetDidDismiss()
+
+        #expect(await gate.value)
+        #expect(sentVersions(harness).isEmpty)
+    }
+
+    // MARK: - Photos and the share prompt
+
+    @Test("a photo upload refused for terms, then declined, fails with the terms message")
+    func photoUploadDeclined() async throws {
+        let harness = SocialTestHarness()  // cached as accepted, but the terms changed
+        harness.client.stubHTTPError(
+            .uploadPostPhoto, status: 403,
+            body: #"{"data":{"code":"terms_not_accepted","currentVersion":"2027-01-10"}}"#
+        )
+        let viewModel = ComposeViewModel(context: harness.context)
+        let png = try #require(UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }.pngData())
+
+        let add = Task { await viewModel.addPhotos([png]) }
+        await waitForSheet(viewModel.terms)
+        #expect(viewModel.terms.terms?.currentVersion == "2027-01-10")
+        viewModel.terms.decline()
+        viewModel.terms.sheetDidDismiss()
+        await add.value
+
+        #expect(viewModel.photos.first?.state == .failed("Agree to the Terms of Use to add photos."))
+        #expect(!viewModel.canSubmit)
+    }
+
+    @Test("sharing a workout asks for the terms first, then shares")
+    func shareGated() async {
+        let harness = SocialTestHarness()
+        harness.setTerms(accepted: false)
+        harness.client.stub(acceptEndpoint, response: acceptedStatus())
+        harness.client.stub(createEndpoint, response: SocialFactory.post("new", isMine: true))
+        let viewModel = PostWorkoutShareViewModel(
+            summary: WorkoutCompletionSummary(share: .program(sessionId: "ws-1"), sets: 1, volumeLbs: 100),
+            context: harness.context,
+            historyRepository: HistoryRepository(apiClient: harness.client)
+        )
+
+        let share = Task { await viewModel.share() }
+        await waitForSheet(viewModel.terms)
+        #expect(createCount(harness) == 0, "nothing is shared before agreeing")
+        await agree(viewModel.terms)
+
+        #expect(await share.value)
+        #expect(createCount(harness) == 1)
+    }
+
     // MARK: - Bio
 
     @Test("clearing a bio isn't gated")
@@ -209,6 +290,19 @@ struct TermsLaunchCheckTests {
         prompt.sheetDidDismiss()
         prompt.offerIfNeeded()
         #expect(!prompt.isPresented, "Not Now isn't asked again this session")
+    }
+
+    @Test("an offer still up when the terms are accepted elsewhere is withdrawn")
+    func withdrawsWhenAcceptedElsewhere() {
+        let harness = SocialTestHarness()
+        harness.setTerms(accepted: false)
+        let prompt = TermsPrompt(context: harness.context)
+        prompt.offerIfNeeded()
+        #expect(prompt.isPresented)
+
+        harness.setTerms(accepted: true)  // e.g. agreed in the share prompt
+        prompt.offerIfNeeded()
+        #expect(!prompt.isPresented)
     }
 
     @Test("doesn't offer accepted or not-yet-loaded terms")

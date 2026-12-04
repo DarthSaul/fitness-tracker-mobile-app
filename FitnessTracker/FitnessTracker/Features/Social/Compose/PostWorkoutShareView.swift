@@ -110,8 +110,7 @@ struct PostWorkoutShareView: View {
 
             Button {
                 captionFocused = false
-                // Uploading a photo needs the terms accepted: ask first.
-                Task { if await viewModel.terms.requireAcceptance() { showPhotoPicker = true } }
+                Task { if await viewModel.photoAttachments.requestPicker() { showPhotoPicker = true } }
             } label: {
                 Label("Photo", systemImage: "photo")
             }

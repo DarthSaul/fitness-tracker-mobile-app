@@ -23,6 +23,9 @@ struct RootTabView: View {
     @State private var notifications: NotificationCenterModel
     /// The launch-time Terms of Use check, offered once per session.
     @State private var launchTerms: TermsPrompt
+    /// Set on `.background`, so `.active` refetches only on a real return to
+    /// the foreground, not after Control Center, Face ID or a call banner.
+    @State private var wasBackgrounded = false
 
     init(apiClient: any APIClientProtocol, sessionManager: SessionManager) {
         let socialContext = SocialContext(
@@ -69,7 +72,10 @@ struct RootTabView: View {
         // aren't accepted (launch, or a later fetch if that one failed).
         .termsOfUseSheet(launchTerms)
         .onChange(of: sessionManager.userProfile?.terms, initial: true) {
-            launchTerms.offerIfNeeded()
+            offerLaunchTerms()
+        }
+        .onChange(of: liveWorkout.target == nil) {
+            offerLaunchTerms()
         }
         .task {
             await notifications.syncTimezone()
@@ -85,7 +91,15 @@ struct RootTabView: View {
         // Refetch /api/auth/me on foreground so a Terms of Use version bump
         // (and any profile change from another device) is picked up.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await sessionManager.loadProfile() } }
+            switch phase {
+            case .background:
+                wasBackgrounded = true
+            case .active where wasBackgrounded:
+                wasBackgrounded = false
+                Task { await sessionManager.loadProfile() }
+            default:
+                break
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
             Task { await notifications.syncTimezone() }
@@ -123,6 +137,16 @@ struct RootTabView: View {
             await pushRegistrar.requestAuthorizationIfNeeded()
             await pushRegistrar.registerIfPossible()
         }
+    }
+
+    /// Offers the terms at launch (or when a refetch finds them unaccepted).
+    /// Not while the live-workout cover is up: it hangs off this same view,
+    /// and UIKit won't present the sheet over it, so the offer would be lost
+    /// or surface later at an unrelated moment. The cover closing calls this
+    /// again; the gated actions inside the workout still ask on their own.
+    private func offerLaunchTerms() {
+        guard liveWorkout.target == nil else { return }
+        launchTerms.offerIfNeeded()
     }
 
     /// Opens a tapped push's target, then marks it read. Follower pushes

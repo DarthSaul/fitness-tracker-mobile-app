@@ -145,14 +145,11 @@ final class EditProfileViewModel {
         // "" clears the bio (the server treats it like null).
         if bioChanged { body.bio = trimmedBio }
         do {
-            let request = { [context] in try await context.repository.updateMe(body) }
-            let saved: UserProfile
-            if setsBio {
-                guard let result = try await terms.retryingIfNotAccepted(request) else { return false }
-                saved = result
-            } else {
-                saved = try await request()
-            }
+            // Only a gated save can get `403 terms_not_accepted`, so wrapping
+            // every save changes nothing for the others.
+            guard let saved = try await terms.retryingIfNotAccepted({
+                try await context.repository.updateMe(body)
+            }) else { return false }
             context.sessionManager.applyProfile(saved)
             didSave = true
             return true
