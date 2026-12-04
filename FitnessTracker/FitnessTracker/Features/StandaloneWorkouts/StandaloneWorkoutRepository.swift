@@ -5,7 +5,8 @@ import Foundation
 /// completing one never touches program position or program sessions.
 @MainActor
 final class StandaloneWorkoutRepository {
-    private let apiClient: any APIClientProtocol
+    /// Internal (not private) so `ratingRepository` can share the client.
+    let apiClient: any APIClientProtocol
 
     init(apiClient: any APIClientProtocol) {
         self.apiClient = apiClient

@@ -26,6 +26,9 @@ nonisolated struct ActiveWorkoutResponseDTO: Codable, Sendable, Equatable {
         // can mirror a save/complete back onto the session without a reload.
         // Defaulted so existing memberwise-init call sites (tests) stay valid.
         var coreWorkout: CoreWorkoutDTO? = nil
+        /// The owner's private rating; nil when unrated or from an older
+        /// server that omits it. Defaulted for memberwise-init call sites.
+        var rating: WorkoutRatingDTO? = nil
     }
 }
 

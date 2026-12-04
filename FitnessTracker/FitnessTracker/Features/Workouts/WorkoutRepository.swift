@@ -7,7 +7,8 @@ import OSLog
 /// minting a near-identical second type.
 @MainActor
 final class WorkoutRepository {
-    private let apiClient: any APIClientProtocol
+    /// Internal (not private) so `ratingRepository` can share the client.
+    let apiClient: any APIClientProtocol
 
     init(apiClient: any APIClientProtocol) {
         self.apiClient = apiClient
