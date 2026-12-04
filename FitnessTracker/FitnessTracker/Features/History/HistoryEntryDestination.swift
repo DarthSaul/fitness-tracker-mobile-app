@@ -17,7 +17,8 @@ struct HistoryEntryDestination: View {
             WorkoutDetailView(
                 viewModel: WorkoutDetailViewModel(
                     workoutId: session.id,
-                    repository: workoutRepository
+                    repository: workoutRepository,
+                    sessionManager: sessionManager
                 ),
                 onChange: onChange
             )

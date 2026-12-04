@@ -10,8 +10,11 @@ struct PostWorkoutShareView: View {
     @State private var ratingEditor: WorkoutRatingEditor
     private let onDone: () -> Void
     @State private var showPhotoPicker = false
-    /// Set while "Not now" waits for a pending rating save.
-    @State private var isClosing = false
+    /// The exit button tapped, while it waits for the rating save (and, for
+    /// Share, the post). Locks both buttons and the rating card so a second
+    /// tap or a late comment edit can't slip past the final save.
+    @State private var exitAction: ExitAction?
+    private enum ExitAction { case notNow, share }
     @FocusState private var captionFocused: Bool
 
     init(viewModel: PostWorkoutShareViewModel, ratingEditor: WorkoutRatingEditor, onDone: @escaping () -> Void) {
@@ -93,6 +96,7 @@ struct PostWorkoutShareView: View {
 
     private var ratingCard: some View {
         WorkoutRatingControls(editor: ratingEditor, title: "How was it?")
+        .disabled(exitAction != nil)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -161,7 +165,7 @@ struct PostWorkoutShareView: View {
             HStack(spacing: spacing) {
                 Button {
                     captionFocused = false
-                    isClosing = true
+                    exitAction = .notNow
                     Task {
                         // Best effort: a failed save shows its error on the
                         // rating card but doesn't trap the user here.
@@ -170,7 +174,7 @@ struct PostWorkoutShareView: View {
                     }
                 } label: {
                     Group {
-                        if isClosing {
+                        if exitAction == .notNow {
                             ProgressView()
                         } else {
                             Text("Not now")
@@ -182,17 +186,22 @@ struct PostWorkoutShareView: View {
                     .background(Color(.systemGray4), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(viewModel.isSharing || isClosing)
+                .disabled(viewModel.isSharing || exitAction != nil)
 
                 Button {
                     captionFocused = false
+                    exitAction = .share
                     Task {
                         await ratingEditor.flush()
-                        if await viewModel.share() { onDone() }
+                        if await viewModel.share() {
+                            onDone()
+                        } else {
+                            exitAction = nil
+                        }
                     }
                 } label: {
                     Group {
-                        if viewModel.isSharing {
+                        if exitAction == .share {
                             ProgressView().tint(.white)
                         } else {
                             Text("Share")
@@ -204,8 +213,8 @@ struct PostWorkoutShareView: View {
                     .background(Color.blue, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(!viewModel.canShare || isClosing)
-                .opacity(viewModel.canShare && !isClosing ? 1 : 0.5)
+                .disabled(!viewModel.canShare || exitAction != nil)
+                .opacity(viewModel.canShare && exitAction != .notNow ? 1 : 0.5)
             }
         }
         .frame(height: 50)

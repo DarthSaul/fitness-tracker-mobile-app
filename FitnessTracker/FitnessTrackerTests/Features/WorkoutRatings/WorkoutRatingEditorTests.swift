@@ -185,6 +185,31 @@ struct WorkoutRatingEditorTests {
         #expect(client.sentEndpoints.isEmpty)
     }
 
+    @Test("limit counts scalars, not graphemes: e + combining acute is two")
+    func commentLimitCombiningMarks() {
+        let editor = makeEditor()
+        let accented = "e\u{0301}"
+        editor.comment = String(repeating: accented, count: 250)
+        #expect(editor.comment.count == 250)
+        #expect(editor.commentLength == 500)
+        #expect(!editor.isCommentTooLong)
+
+        editor.comment = String(repeating: accented, count: 251)
+        #expect(editor.commentLength == 502)
+        #expect(editor.isCommentTooLong)
+    }
+
+    @Test("clearing works even with an overlong draft comment")
+    func clearWithOverlongComment() async {
+        client.stubJSON(Self.deleteProgram, #"{"rating":null}"#)
+        let editor = makeEditor(rating: WorkoutRatingDTO(value: .liked, comment: nil, updatedAt: .now))
+        editor.comment = String(repeating: "x", count: 501)
+        editor.toggle(.liked)
+        await editor.flush()
+        #expect(client.callCount(for: Self.deleteProgram) == 1)
+        #expect(editor.saved == nil)
+    }
+
     @Test("saves run in order, so the last tap is what's kept")
     func serialSaves() async {
         stubEchoingPut()

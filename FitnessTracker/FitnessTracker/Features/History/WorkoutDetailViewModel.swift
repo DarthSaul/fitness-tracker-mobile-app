@@ -16,10 +16,12 @@ final class WorkoutDetailViewModel {
 
     /// Internal so WorkoutDetailView can hand it to the pushed edit view.
     let repository: WorkoutRepository
+    private let sessionManager: SessionManager
 
-    init(workoutId: String, repository: WorkoutRepository) {
+    init(workoutId: String, repository: WorkoutRepository, sessionManager: SessionManager) {
         self.workoutId = workoutId
         self.repository = repository
+        self.sessionManager = sessionManager
     }
 
     func load() async {
@@ -33,7 +35,8 @@ final class WorkoutDetailViewModel {
                 ratingEditor = WorkoutRatingEditor(
                     session: .program(sessionId: loaded.session.id),
                     rating: loaded.session.rating,
-                    repository: repository.ratingRepository
+                    repository: repository.ratingRepository,
+                    onUnauthorized: { [sessionManager] in await sessionManager.signOut() }
                 )
             }
         } catch {

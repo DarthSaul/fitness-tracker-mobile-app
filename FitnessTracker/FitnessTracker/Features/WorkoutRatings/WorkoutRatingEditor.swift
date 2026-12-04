@@ -74,11 +74,13 @@ final class WorkoutRatingEditor {
     }
 
     /// Queues a save of the current state. No-op when nothing changed.
+    /// The task holds the editor strongly so a save queued as the screen
+    /// closes (onDisappear) still runs after the view model is released.
     func save() {
         let previous = saveChain
-        saveChain = Task { [weak self] in
+        saveChain = Task {
             await previous?.value
-            await self?.performSave()
+            await self.performSave()
         }
     }
 
@@ -89,7 +91,8 @@ final class WorkoutRatingEditor {
     }
 
     private func performSave() async {
-        guard hasUnsavedChanges, !isCommentTooLong else { return }
+        // Clearing doesn't send the comment, so only a PUT checks its length.
+        guard hasUnsavedChanges, value == nil || !isCommentTooLong else { return }
         let value = self.value
         let comment = normalizedComment
         isSaving = true
