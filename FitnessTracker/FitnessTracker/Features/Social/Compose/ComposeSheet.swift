@@ -12,8 +12,12 @@ struct ComposeSheet: View {
     @Environment(SessionManager.self) private var sessionManager
 
     init(context: SocialContext, workout: ComposeViewModel.AttachedWorkout? = nil, startWithPhotoPicker: Bool = false) {
-        _viewModel = State(initialValue: ComposeViewModel(context: context, workout: workout))
-        _showPhotoPicker = State(initialValue: startWithPhotoPicker)
+        let viewModel = ComposeViewModel(context: context, workout: workout)
+        _viewModel = State(initialValue: viewModel)
+        // Photos need the terms accepted. If they aren't yet, open without
+        // the picker: the Photo button asks for them (asking while this
+        // sheet is still animating in could lose the presentation).
+        _showPhotoPicker = State(initialValue: startWithPhotoPicker && viewModel.terms.isAccepted)
     }
 
     var body: some View {
@@ -43,6 +47,7 @@ struct ComposeSheet: View {
             if focused { detent = .large }
         }
         .photoAttachmentPicker(isPresented: $showPhotoPicker, attachments: viewModel.photoAttachments)
+        .termsOfUseSheet(viewModel.terms)
         .sensoryFeedback(.success, trigger: viewModel.didPost)
         .interactiveDismissDisabled(viewModel.isPosting)
     }
@@ -137,7 +142,7 @@ struct ComposeSheet: View {
     private var attachChips: some View {
         HStack(spacing: 8) {
             Button {
-                showPhotoPicker = true
+                Task { await pickPhotos() }
             } label: {
                 Label("Photo", systemImage: "photo")
             }
@@ -145,6 +150,11 @@ struct ComposeSheet: View {
             .disabled(viewModel.remainingPhotoSlots == 0)
         }
         .padding(.leading, 52)
+    }
+
+    /// Uploading a photo needs the terms accepted, so ask before the picker.
+    private func pickPhotos() async {
+        if await viewModel.terms.requireAcceptance() { showPhotoPicker = true }
     }
 
     // MARK: Footer

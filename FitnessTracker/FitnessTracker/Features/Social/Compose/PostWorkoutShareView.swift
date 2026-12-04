@@ -32,6 +32,7 @@ struct PostWorkoutShareView: View {
         .background(Color(.systemBackground))
         .task { await viewModel.load() }
         .photoAttachmentPicker(isPresented: $showPhotoPicker, attachments: viewModel.photoAttachments)
+        .termsOfUseSheet(viewModel.terms)
         .sensoryFeedback(.success, trigger: viewModel.didShare)
     }
 
@@ -109,7 +110,8 @@ struct PostWorkoutShareView: View {
 
             Button {
                 captionFocused = false
-                showPhotoPicker = true
+                // Uploading a photo needs the terms accepted: ask first.
+                Task { if await viewModel.terms.requireAcceptance() { showPhotoPicker = true } }
             } label: {
                 Label("Photo", systemImage: "photo")
             }

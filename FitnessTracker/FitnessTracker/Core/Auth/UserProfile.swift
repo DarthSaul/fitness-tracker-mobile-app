@@ -25,4 +25,7 @@ nonisolated struct UserProfile: Codable, Sendable, Equatable {
     var weeklyWorkoutGoal: Int? = nil
     /// The first day of the user's week.
     var weekStartDay: WeekStartDay? = nil
+    /// Terms of Use acceptance. Until `accepted`, the app blocks posting,
+    /// post-photo uploads and setting a non-empty bio (see `TermsPrompt`).
+    var terms: TermsStatus? = nil
 }

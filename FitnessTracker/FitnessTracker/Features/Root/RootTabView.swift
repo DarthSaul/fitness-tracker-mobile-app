@@ -12,6 +12,7 @@ struct RootTabView: View {
     @Environment(SessionManager.self) private var sessionManager
     @Environment(PushRegistrar.self) private var pushRegistrar
     @Environment(PushRouter.self) private var pushRouter
+    @Environment(\.scenePhase) private var scenePhase
     @State private var resumeViewModel: ResumeWorkoutViewModel?
     @State private var tabSelection = TabSelection()
     @State private var liveWorkout = LiveWorkoutPresentation()
@@ -20,12 +21,16 @@ struct RootTabView: View {
     /// sign-in starts fresh): social services and notification state.
     @State private var socialContext: SocialContext
     @State private var notifications: NotificationCenterModel
+    /// The launch-time Terms of Use check, offered once per session.
+    @State private var launchTerms: TermsPrompt
 
     init(apiClient: any APIClientProtocol, sessionManager: SessionManager) {
-        _socialContext = State(initialValue: SocialContext(
+        let socialContext = SocialContext(
             repository: SocialRepository(apiClient: apiClient),
             sessionManager: sessionManager
-        ))
+        )
+        _socialContext = State(initialValue: socialContext)
+        _launchTerms = State(initialValue: TermsPrompt(context: socialContext))
         _notifications = State(initialValue: NotificationCenterModel(
             repository: NotificationsRepository(apiClient: apiClient),
             sessionManager: sessionManager
@@ -60,6 +65,12 @@ struct RootTabView: View {
         .environment(socialContext)
         .environment(notifications)
         .toastOverlay(socialContext.toasts)
+        // The terms apply to the whole app: ask once the profile says they
+        // aren't accepted (launch, or a later fetch if that one failed).
+        .termsOfUseSheet(launchTerms)
+        .onChange(of: sessionManager.userProfile?.terms, initial: true) {
+            launchTerms.offerIfNeeded()
+        }
         .task {
             await notifications.syncTimezone()
             await notifications.refreshUnreadCount()
@@ -70,6 +81,11 @@ struct RootTabView: View {
         }
         .onChange(of: pushRouter.foregroundRevision) {
             Task { await notifications.refreshUnreadCount() }
+        }
+        // Refetch /api/auth/me on foreground so a Terms of Use version bump
+        // (and any profile change from another device) is picked up.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await sessionManager.loadProfile() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
             Task { await notifications.syncTimezone() }

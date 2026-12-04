@@ -77,6 +77,7 @@ struct EditProfileView: View {
             }
         }
         .navigationTitle("Edit Profile")
+        .termsOfUseSheet(viewModel.terms)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -27,9 +27,13 @@ final class PhotoAttachments {
     private(set) var photos: [AttachedPhoto] = []
 
     private let context: SocialContext
+    /// The owning screen's terms gate. Picking photos is gated before the
+    /// picker opens; this only covers a server `403 terms_not_accepted`.
+    private let terms: TermsPrompt
 
-    init(context: SocialContext) {
+    init(context: SocialContext, terms: TermsPrompt) {
         self.context = context
+        self.terms = terms
     }
 
     // MARK: - Status
@@ -90,7 +94,13 @@ final class PhotoAttachments {
             $0.state = .uploading
         }
         do {
-            let uploaded = try await context.repository.uploadPhoto(jpeg: processed.jpeg)
+            let jpeg = processed.jpeg
+            guard let uploaded = try await terms.retryingIfNotAccepted({
+                try await context.repository.uploadPhoto(jpeg: jpeg)
+            }) else {
+                update(photoId) { $0.state = .failed("Agree to the Terms of Use to add photos.") }
+                return
+            }
             update(photoId) { $0.state = .uploaded(id: uploaded.id) }
         } catch {
             guard let failure = await context.failure(from: error) else { return }
