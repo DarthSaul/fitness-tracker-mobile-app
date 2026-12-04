@@ -438,6 +438,31 @@ struct FreestyleTests {
         #expect(vm.totalTemplateSets == 2)
     }
 
+    @Test("a load that started before an edit landed fetches again instead of rolling it back")
+    func staleLoadRefetches() async {
+        let client = MockAPIClient()
+        let get = APIEndpoint.getStandaloneSession(id: "ss1")
+        client.stub(get, response: makeDetail(setCounts: [1]))
+        let addSet = APIEndpoint.addFreestyleSet(sessionId: "ss1", exerciseId: "swe1")
+        client.stub(addSet, response: makeDetail(setCounts: [2]))
+        let vm = makeLiveViewModel(client: client)
+        await vm.load()
+
+        // A reload is out (its snapshot has 1 set) when the edit lands.
+        client.holdNextResponse(for: get)
+        let reload = Task { await vm.load() }
+        for _ in 0..<200 where !client.isHolding(get) { await Task.yield() }
+        #expect(client.isHolding(get))
+
+        await vm.addFreestyleSet(exerciseId: "swe1")
+        client.stub(get, response: makeDetail(setCounts: [2]))
+        client.release(get)
+        await reload.value
+
+        #expect(vm.totalTemplateSets == 2)
+        #expect(client.callCount(for: get) == 3)
+    }
+
     @Test("finishFreestyle trims the name and drops a blank one")
     func finishTrimsName() async {
         let client = MockAPIClient()

@@ -51,6 +51,9 @@ final class StandaloneLiveWorkoutViewModel {
     /// whenever either moved during its request.
     private var setMutationsInFlight = 0
     private var setMutationRevision = 0
+    /// Bumped whenever a freestyle edit's response is applied, so `load()`
+    /// can tell its own response may predate it.
+    private var freestyleEditRevision = 0
     var loadError: String?
     var actionError: String?
 
@@ -185,13 +188,26 @@ final class StandaloneLiveWorkoutViewModel {
         loadError = nil
         defer { isLoading = false }
         do {
-            apply(try await repository.fetchSession(id: sessionId))
+            // A freestyle edit that lands while this request is out makes its
+            // response possibly older than the screen: fetch again rather
+            // than roll the edit back. Bounded; the last response wins.
+            var response = try await fetchSessionNotingEdits()
+            for _ in 0..<2 where response.isStale {
+                response = try await fetchSessionNotingEdits()
+            }
+            apply(response.detail)
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()
         } catch {
             Logger.data.error("StandaloneLiveWorkoutViewModel.load failed: \(error)")
             loadError = error.localizedDescription
         }
+    }
+
+    private func fetchSessionNotingEdits() async throws -> (detail: StandaloneSessionDetailResponseDTO, isStale: Bool) {
+        let revision = freestyleEditRevision
+        let detail = try await repository.fetchSession(id: sessionId)
+        return (detail, freestyleEditRevision != revision)
     }
 
     private func apply(_ response: StandaloneSessionDetailResponseDTO) {
@@ -397,6 +413,7 @@ final class StandaloneLiveWorkoutViewModel {
             } else {
                 apply(response)
             }
+            freestyleEditRevision += 1
             return true
         } catch let apiError as APIError where apiError == .unauthorized {
             await sessionManager.signOut()

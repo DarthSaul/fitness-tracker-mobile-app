@@ -181,8 +181,9 @@ struct StandaloneExerciseCard: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
-            // No adding sets while the workout is being finished.
-            .disabled(viewModel.isCompleting)
+            // Not while the workout is being finished or another edit is
+            // pending (it would be ignored).
+            .disabled(viewModel.isCompleting || viewModel.isEditingFreestyle)
 
             Button {
                 viewModel.toggleMarkedComplete(exerciseId: exercise.id)
@@ -208,7 +209,7 @@ struct StandaloneExerciseCard: View {
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.regular)
-                .disabled(viewModel.isCompleting)
+                .disabled(viewModel.isCompleting || viewModel.isEditingFreestyle)
             }
         }
         .padding(.top, 4)
