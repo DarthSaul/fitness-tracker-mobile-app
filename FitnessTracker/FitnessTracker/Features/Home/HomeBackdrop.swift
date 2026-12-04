@@ -71,7 +71,7 @@ struct HomeBackdrop: View {
     /// enough white for black text. Heaviest at the top.
     private var readabilityScrim: some View {
         let (top, middle, bottom): (Double, Double, Double) =
-            colorScheme == .dark ? (0.60, 0.45, 0.55) : (0.72, 0.55, 0.65)
+            colorScheme == .dark ? (0.75, 0.60, 0.70) : (0.72, 0.55, 0.65)
         let base = Color(uiColor: .systemBackground)
         return LinearGradient(
             stops: [
