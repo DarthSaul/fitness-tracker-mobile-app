@@ -97,14 +97,33 @@ struct PagedWorkoutView<ExerciseContent: View, FinishContent: View>: View {
         }
     }
 
-    /// Dots on a blurred (material) strip, so cards scrolling underneath
-    /// soften rather than collide with them. Sits 2pt below center by design.
+    /// Dots over a blur that fades in from clear, so cards scrolling
+    /// underneath soften rather than collide with them. A uniform material
+    /// strip read as a flat grey bar (with nothing under it, it only tints the
+    /// page background); masking it to a gradient leaves no hard top edge and
+    /// keeps the blur where the dots sit. The blur reaches `dotsFadeHeight`
+    /// above the row so the fade has room. Sits 2pt below center by design.
     private var dotsRow: some View {
         BlockProgressDots(viewModel: viewModel, pages: pages, currentPage: currentPage)
             .padding(.top, PagedMetrics.dotsVerticalPadding + PagedMetrics.dotsNudgeDown)
             .padding(.bottom, PagedMetrics.dotsVerticalPadding - PagedMetrics.dotsNudgeDown)
             .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            .background(alignment: .bottom) {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .frame(height: PagedMetrics.dotsRowHeight + PagedMetrics.dotsFadeHeight)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.55)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                    .allowsHitTesting(false)
+            }
     }
 
     private var pager: some View {
@@ -168,6 +187,8 @@ private enum PagedMetrics {
     /// unchanged).
     static let dotsNudgeDown: CGFloat = 2
     static var dotsRowHeight: CGFloat { dotSize + dotsVerticalPadding * 2 }
+    /// How far above the dots row the blur fades in from clear.
+    static let dotsFadeHeight: CGFloat = 20
 }
 
 /// A label row above the page's card(s) (block type, "Warm-up"), then a
