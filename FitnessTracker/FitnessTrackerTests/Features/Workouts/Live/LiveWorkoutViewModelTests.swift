@@ -88,6 +88,15 @@ struct LiveWorkoutViewModelTests {
         )
     }
 
+    private func makeCircuit(id: String = "sw1") -> StandaloneWorkoutSummaryDTO {
+        StandaloneWorkoutSummaryDTO(
+            id: id, category: "Core", order: 3, name: "6-Min Core: Classic",
+            description: nil, createdAt: .now, count: .init(groups: 1),
+            origin: .curated, slug: "6-min-core-classic",
+            intervalTimeSeconds: 45, intervalRestSeconds: 15
+        )
+    }
+
     /// Each VM gets its own UserDefaults suite so the persisted marked-complete
     /// flags don't leak between tests (or into `.standard`).
     private func makeIsolatedStore() -> MarkedCompleteStore {
@@ -386,6 +395,92 @@ struct LiveWorkoutViewModelTests {
         vm.removeCoreExercise(makeExercise("ex1", name: "Plank"))
 
         #expect(vm.coreSelectedExercises.map(\.id) == ["ex2"])
+    }
+
+    @Test("removeCoreExercise(at:) drops only that entry of a repeated exercise")
+    func removeRepeatedCoreExerciseByPosition() async {
+        let client = MockAPIClient()
+        client.stub(.getActiveWorkout, response: makeActiveResponse())
+        let plank = makeExercise("ex1", name: "Plank")
+        let saved = makeCoreWorkout(exercises: [plank, makeExercise("ex2", name: "Dead Bug"), plank])
+        client.stub(.copyCoreCircuit(sessionId: "ws1", body: CopyCoreCircuitBody(standaloneWorkoutId: "sw1")), response: saved)
+        let vm = makeViewModel(client: client)
+        await vm.load()
+        await vm.applyCoreCircuit(makeCircuit())
+
+        vm.removeCoreExercise(at: 2)
+
+        #expect(vm.coreSelectedExercises.map(\.id) == ["ex1", "ex2"])
+    }
+
+    @Test("applyCoreCircuit PUTs the circuit id, then adopts + locks the copy")
+    func applyCoreCircuitAdoptsCopy() async {
+        let client = MockAPIClient()
+        client.stub(.getActiveWorkout, response: makeActiveResponse())
+        var saved = makeCoreWorkout(
+            timeSeconds: 45, restSeconds: 15,
+            exercises: [makeExercise("ex1", name: "Plank"), makeExercise("ex2", name: "Dead Bug")]
+        )
+        saved.sourceStandaloneWorkout = CoreCircuitSourceDTO(id: "sw1", slug: "6-min-core-classic", name: "6-Min Core: Classic")
+        client.stub(.copyCoreCircuit(sessionId: "ws1", body: CopyCoreCircuitBody(standaloneWorkoutId: "sw1")), response: saved)
+
+        let vm = makeViewModel(client: client)
+        await vm.load()
+        let ok = await vm.applyCoreCircuit(makeCircuit())
+
+        #expect(ok == true)
+        #expect(vm.isCoreWorkoutLocked == true)
+        #expect(vm.coreTimeSeconds == 45)
+        #expect(vm.coreRestSeconds == 15)
+        #expect(vm.coreSelectedExercises.map(\.id) == ["ex1", "ex2"])
+        #expect(vm.coreSourceName == "6-Min Core: Classic")
+        #expect(vm.session?.coreWorkout?.sourceStandaloneWorkout?.slug == "6-min-core-classic")
+
+        // Unlocking to edit means the next save is hand-built: drop the title.
+        vm.isCoreWorkoutLocked = false
+        #expect(vm.coreSourceName == nil)
+    }
+
+    @Test("applyCoreCircuit surfaces a server error and leaves the plan unlocked")
+    func applyCoreCircuitError() async {
+        let client = MockAPIClient()
+        client.stub(.getActiveWorkout, response: makeActiveResponse())
+        client.stubHTTPError(
+            .copyCoreCircuit(sessionId: "ws1", body: CopyCoreCircuitBody(standaloneWorkoutId: "sw1")),
+            status: 400, message: "Not an interval workout"
+        )
+        let vm = makeViewModel(client: client)
+        await vm.load()
+
+        let ok = await vm.applyCoreCircuit(makeCircuit())
+
+        #expect(ok == false)
+        #expect(vm.isCoreWorkoutLocked == false)
+        #expect(vm.actionError != nil)
+    }
+
+    @Test("loadCoreCircuits keeps only interval workouts from the catalog")
+    func loadCoreCircuitsFiltersIntervals() async {
+        let client = MockAPIClient()
+        client.stubJSON(.getCatalog(collection: "core-strength"), """
+        [
+          {"id":"sw1","slug":"6-min-core-classic","name":"6-Min Core: Classic","description":null,
+           "category":"Core","order":3,"createdAt":"2026-12-03T10:00:00.000Z",
+           "intervalTimeSeconds":45,"intervalRestSeconds":15,"_count":{"groups":1},
+           "collection":{"slug":"core-strength","name":"Core Strength"}},
+          {"id":"sw2","slug":"not-timed","name":"Not timed","description":null,
+           "category":"Core","order":4,"createdAt":"2026-12-03T10:00:00.000Z",
+           "intervalTimeSeconds":null,"intervalRestSeconds":null,"_count":{"groups":1},
+           "collection":null}
+        ]
+        """)
+        let vm = makeViewModel(client: client)
+
+        await vm.loadCoreCircuits()
+
+        #expect(vm.coreCircuits.map(\.id) == ["sw1"])
+        #expect(vm.coreCircuits.first?.intervalTimeSeconds == 45)
+        #expect(vm.coreCircuits.first?.displayName == "6-Min Core: Classic")
     }
 
     @Test("coreEstimatedSeconds computes exerciseCount × (time + rest)")

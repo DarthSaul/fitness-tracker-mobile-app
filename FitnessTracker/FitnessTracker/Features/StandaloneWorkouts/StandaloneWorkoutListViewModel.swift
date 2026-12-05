@@ -2,9 +2,10 @@ import Foundation
 import Observation
 import OSLog
 
-/// Drives the "On Demand" browse screen: the standalone-workout
-/// catalog grouped by category, plus the user's in-progress standalone
-/// sessions so rows can badge "In progress" and offer resume.
+/// Drives the "On Demand" browse screen: the full curated catalog
+/// (GET /api/catalog) grouped by category and filterable by collection, plus
+/// the user's in-progress standalone sessions so rows can badge
+/// "In progress" and offer resume.
 @Observable
 @MainActor
 final class StandaloneWorkoutListViewModel {
@@ -14,6 +15,8 @@ final class StandaloneWorkoutListViewModel {
     var isLoading = false
     private(set) var hasLoadedOnce = false
     var loadError: Error?
+    /// The Collection chip's filter; nil shows every collection.
+    var selectedCollection: StandaloneCollectionRefDTO?
 
     // MARK: - Dependencies
     private let repository: StandaloneWorkoutRepository
@@ -26,16 +29,33 @@ final class StandaloneWorkoutListViewModel {
 
     // MARK: - Derived
 
-    /// Catalog grouped by category, preserving the server's ordering
-    /// (category, then order) — no client-side re-sort. Curated rows always
+    /// Collections present in the catalog, in the server's display order
+    /// (first appearance). Workouts in no collection aren't represented: they
+    /// show only when no collection is selected.
+    var collections: [StandaloneCollectionRefDTO] {
+        var seen = Set<StandaloneCollectionRefDTO>()
+        return workouts.compactMap(\.collection).filter { seen.insert($0).inserted }
+    }
+
+    /// Workouts in the selected collection, or all of them.
+    var visibleWorkouts: [StandaloneWorkoutSummaryDTO] {
+        guard let selectedCollection else { return workouts }
+        return workouts.filter { $0.collection == selectedCollection }
+    }
+
+    /// Visible workouts grouped by category, preserving the server's ordering
+    /// (no client-side re-sort). A category is one section even if it shows
+    /// up in two collections, so section ids stay unique. Curated rows always
     /// carry a category; only custom workouts (never listed here) lack one.
     var groupedByCategory: [(category: String, workouts: [StandaloneWorkoutSummaryDTO])] {
         var result: [(category: String, workouts: [StandaloneWorkoutSummaryDTO])] = []
-        for workout in workouts {
+        var indexByCategory: [String: Int] = [:]
+        for workout in visibleWorkouts {
             let category = workout.category ?? ""
-            if let lastIndex = result.indices.last, result[lastIndex].category == category {
-                result[lastIndex].workouts.append(workout)
+            if let index = indexByCategory[category] {
+                result[index].workouts.append(workout)
             } else {
+                indexByCategory[category] = result.count
                 result.append((category: category, workouts: [workout]))
             }
         }
@@ -58,9 +78,14 @@ final class StandaloneWorkoutListViewModel {
             hasLoadedOnce = true
         }
         do {
-            async let catalogTask = repository.fetchCatalog()
+            async let catalogTask = repository.fetchOnDemandCatalog()
             async let activeTask = repository.fetchActiveSessions()
             workouts = try await catalogTask
+            // Keep the filter by slug (picking up a renamed collection's new
+            // name); drop it only if the collection disappeared on refresh.
+            if let selectedCollection {
+                self.selectedCollection = collections.first { $0.slug == selectedCollection.slug }
+            }
             // Active sessions only power the "In progress" badges — their
             // failure shouldn't blank the catalog.
             do {

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// "On Demand" browse screen: the standalone-workout catalog grouped
-/// by category. Pushed from the Home tab's card, so it lives inside Home's
+/// "On Demand" browse screen: the curated catalog grouped by category,
+/// with a Collection chip under the subtitle to narrow it to one collection. Pushed from the Home tab's card, so it lives inside Home's
 /// NavigationStack. Rows push the workout detail; the toolbar clock pushes the
 /// completed-session history.
 struct StandaloneWorkoutListView: View {
@@ -79,11 +79,19 @@ struct StandaloneWorkoutListView: View {
                 // shaved the first letter. Headers aren't clipped.
                 Section {
                 } header: {
-                    Text("Workouts you can do any time. They don't affect your program.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .textCase(nil)
-                        .listRowInsets(EdgeInsets())
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Workouts you can do any time. They don't affect your program.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if !viewModel.collections.isEmpty {
+                            CollectionFilterChip(
+                                collections: viewModel.collections,
+                                selection: $viewModel.selectedCollection
+                            )
+                        }
+                    }
+                    .textCase(nil)
+                    .listRowInsets(EdgeInsets())
                 }
 
                 ForEach(viewModel.groupedByCategory, id: \.category) { group in
@@ -149,5 +157,32 @@ struct StandaloneWorkoutRow: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// The "Collection" dropdown chip (`filterChipStyle`): a single-select menu of
+/// the catalog's collections plus "All collections". Accent-filled while a
+/// collection is picked, and titled by it.
+private struct CollectionFilterChip: View {
+    let collections: [StandaloneCollectionRefDTO]
+    @Binding var selection: StandaloneCollectionRefDTO?
+
+    var body: some View {
+        Menu {
+            Picker("Collection", selection: $selection) {
+                Text("All collections").tag(StandaloneCollectionRefDTO?.none)
+                ForEach(collections, id: \.slug) { collection in
+                    Text(collection.name).tag(Optional(collection))
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(selection?.name ?? "Collection")
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+            }
+            .filterChipStyle(isSelected: selection != nil)
+        }
+        .accessibilityLabel("Collection")
+        .accessibilityValue(selection?.name ?? "All collections")
     }
 }

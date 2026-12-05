@@ -15,8 +15,15 @@ final class StandaloneWorkoutRepository {
     // MARK: - Catalog
 
     /// GET /api/standalone-workouts — raw array, ordered by category then order.
+    /// Strength on the Go only (the server's default collection).
     func fetchCatalog(category: String? = nil) async throws -> [StandaloneWorkoutSummaryDTO] {
         try await apiClient.send(.getStandaloneWorkouts(category: category))
+    }
+
+    /// GET /api/catalog — every curated workout across collections (and those
+    /// in none), in the server's display order: collection, category, order.
+    func fetchOnDemandCatalog() async throws -> [StandaloneWorkoutSummaryDTO] {
+        try await apiClient.send(.getCatalog(collection: nil))
     }
 
     /// GET /api/standalone-workouts/:id — the full nested template.

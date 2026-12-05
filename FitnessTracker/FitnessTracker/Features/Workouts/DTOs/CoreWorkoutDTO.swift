@@ -16,6 +16,9 @@ nonisolated struct CoreWorkoutDTO: Codable, Sendable, Equatable, Identifiable {
     let createdAt: Date
     let updatedAt: Date
     let exercises: [CoreWorkoutExerciseDTO]
+    /// The curated circuit this plan was copied from; nil when built by hand
+    /// (and on servers older than the Core Strength contract).
+    var sourceStandaloneWorkout: CoreCircuitSourceDTO? = nil
 
     /// Catalog exercises in circuit order (1-based `order`).
     var orderedExercises: [ExerciseDTO] {
@@ -30,4 +33,13 @@ nonisolated struct CoreWorkoutExerciseDTO: Codable, Sendable, Equatable, Identif
     let id: String
     let order: Int
     let exercise: ExerciseDTO
+}
+
+/// `sourceStandaloneWorkout` on a core workout: the curated interval workout the
+/// plan was copied from. The plan is a copy, so later edits to the source never
+/// change it.
+nonisolated struct CoreCircuitSourceDTO: Codable, Sendable, Equatable {
+    let id: String
+    let slug: String?
+    let name: String?
 }

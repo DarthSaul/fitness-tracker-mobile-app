@@ -70,8 +70,16 @@ struct PostWorkoutShareView: View {
 
     private var highlights: some View {
         HStack(spacing: 10) {
-            highlight(value: "\(viewModel.summary.sets)", label: viewModel.summary.sets == 1 ? "set" : "sets")
-            highlight(value: viewModel.summary.formattedVolume, label: "lbs")
+            if let interval = viewModel.summary.interval {
+                highlight(value: "\(interval.count)", label: interval.count == 1 ? "interval" : "intervals")
+                highlight(
+                    value: String(format: "%d:%02d", interval.seconds / 60, interval.seconds % 60),
+                    label: "time"
+                )
+            } else {
+                highlight(value: "\(viewModel.summary.sets)", label: viewModel.summary.sets == 1 ? "set" : "sets")
+                highlight(value: viewModel.summary.formattedVolume, label: "lbs")
+            }
         }
     }
 
