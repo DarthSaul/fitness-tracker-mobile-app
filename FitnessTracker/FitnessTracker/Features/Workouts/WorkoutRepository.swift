@@ -84,8 +84,8 @@ final class WorkoutRepository {
 
     /// GET /api/catalog?collection=core-strength — the curated interval
     /// circuits, in display order. Filtered to interval workouts defensively.
-    func getCoreStrengthCircuits() async throws -> [CatalogWorkoutDTO] {
-        let rows: [CatalogWorkoutDTO] = try await apiClient.send(.getCatalog(collection: "core-strength"))
+    func getCoreStrengthCircuits() async throws -> [StandaloneWorkoutSummaryDTO] {
+        let rows: [StandaloneWorkoutSummaryDTO] = try await apiClient.send(.getCatalog(collection: "core-strength"))
         return rows.filter(\.isIntervalWorkout)
     }
 

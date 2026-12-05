@@ -88,10 +88,11 @@ struct LiveWorkoutViewModelTests {
         )
     }
 
-    private func makeCircuit(id: String = "sw1") -> CatalogWorkoutDTO {
-        CatalogWorkoutDTO(
-            id: id, slug: "6-min-core-classic", name: "6-Min Core: Classic",
-            description: nil, category: "Core", order: 3,
+    private func makeCircuit(id: String = "sw1") -> StandaloneWorkoutSummaryDTO {
+        StandaloneWorkoutSummaryDTO(
+            id: id, category: "Core", order: 3, name: "6-Min Core: Classic",
+            description: nil, createdAt: .now, count: .init(groups: 1),
+            origin: .curated, slug: "6-min-core-classic",
             intervalTimeSeconds: 45, intervalRestSeconds: 15
         )
     }

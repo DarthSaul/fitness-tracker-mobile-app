@@ -25,7 +25,7 @@ struct CoreView: View {
     /// Whether the Core Strength circuit picker sheet is showing.
     @State private var showCircuitPicker = false
     /// A picked circuit waiting on "Replace your core workout?" confirmation.
-    @State private var pendingCircuit: CatalogWorkoutDTO?
+    @State private var pendingCircuit: StandaloneWorkoutSummaryDTO?
     @State private var showReplaceConfirm = false
 
     /// Catalog exercises not yet added — what the picker offers.
@@ -393,8 +393,8 @@ private struct CoreExercisePickerSheet: View {
 /// Lists the curated Core Strength circuits. Picking one replaces this
 /// session's plan (asking first if a plan is already there).
 private struct CoreCircuitPickerSheet: View {
-    let circuits: [CatalogWorkoutDTO]
-    let onPick: (CatalogWorkoutDTO) -> Void
+    let circuits: [StandaloneWorkoutSummaryDTO]
+    let onPick: (StandaloneWorkoutSummaryDTO) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -431,7 +431,7 @@ private struct CoreCircuitPickerSheet: View {
 
     /// "45s on · 15s rest". The catalog row has no interval count, so the
     /// total duration isn't shown here (it's in the name, e.g. "6-Min").
-    private func timing(_ circuit: CatalogWorkoutDTO) -> String {
+    private func timing(_ circuit: StandaloneWorkoutSummaryDTO) -> String {
         let on = circuit.intervalTimeSeconds ?? 0
         let rest = circuit.intervalRestSeconds ?? 0
         return rest > 0 ? "\(on)s on \u{00B7} \(rest)s rest" : "\(on)s on \u{00B7} no rest"

@@ -1,10 +1,14 @@
 import Foundation
 
-/// GET /api/standalone-workouts returns a **raw array** of these (not wrapped),
-/// ordered by category then order. `_count.groups` backs the "N groups" label
-/// on the browse list. GET /api/standalone-workouts/mine returns the same shape
-/// for the caller's custom workouts ("My Workouts"), where `category`/`order`
-/// are absent and `origin`/`updatedAt` are present.
+/// A standalone workout row. Returned as a **raw array** (not wrapped) by:
+/// - `GET /api/catalog` (On Demand, docs/API_CONTRACT_ON_DEMAND_CATALOG.md):
+///   every curated workout, ordered by collection, then category and order.
+///   Carries `slug`, `collection` (null when in none) and the interval pair.
+/// - `GET /api/standalone-workouts`: Strength on the Go only (Schedule sheet).
+/// - `GET /api/standalone-workouts/mine`: the caller's custom workouts ("My
+///   Workouts"), where `category`/`order` are absent and `origin`/`updatedAt`
+///   are present.
+/// `_count.groups` backs the "N groups" label on the browse list.
 nonisolated struct StandaloneWorkoutSummaryDTO: Codable, Sendable, Equatable, Identifiable {
     let id: String
     /// Null for custom (`origin: USER`) workouts.
@@ -17,6 +21,15 @@ nonisolated struct StandaloneWorkoutSummaryDTO: Codable, Sendable, Equatable, Id
     let count: Count
     var origin: StandaloneWorkoutOrigin? = nil
     var updatedAt: Date? = nil
+    var slug: String? = nil
+    /// The curated collection it belongs to; null when in none (and on custom
+    /// workouts). Tell curated from custom by `origin`, never by this.
+    var collection: StandaloneCollectionRefDTO? = nil
+    /// Set (both) only on an interval workout, a timed circuit such as Core
+    /// Strength (docs/API_CONTRACT_CORE_STRENGTH.md). The list carries no
+    /// interval count, so a row can't show the circuit's total duration.
+    var intervalTimeSeconds: Int? = nil
+    var intervalRestSeconds: Int? = nil
 
     nonisolated struct Count: Codable, Sendable, Equatable {
         let groups: Int
@@ -24,26 +37,15 @@ nonisolated struct StandaloneWorkoutSummaryDTO: Codable, Sendable, Equatable, Id
 
     enum CodingKeys: String, CodingKey {
         case id, category, order, name, description, createdAt, origin, updatedAt
+        case slug, collection, intervalTimeSeconds, intervalRestSeconds
         case count = "_count"
     }
 }
 
-/// One row of `GET /api/catalog` (docs/API_CONTRACT_ON_DEMAND_CATALOG.md).
-/// Only the fields the Core Strength picker needs are decoded. The interval
-/// pair is set only on an interval workout (a timed circuit), else both null.
-/// The list carries no interval count, so a row can't show its total duration.
-nonisolated struct CatalogWorkoutDTO: Codable, Sendable, Equatable, Identifiable {
-    let id: String
-    let slug: String?
-    let name: String?
-    let description: String?
-    let category: String?
-    let order: Int?
-    var intervalTimeSeconds: Int? = nil
-    var intervalRestSeconds: Int? = nil
-
-    var displayName: String { standaloneWorkoutDisplayName(name: name, category: category, order: order) }
-    var isIntervalWorkout: Bool { intervalTimeSeconds != nil && intervalRestSeconds != nil }
+/// `collection: { slug, name }` on a curated workout.
+nonisolated struct StandaloneCollectionRefDTO: Codable, Sendable, Equatable, Hashable {
+    let slug: String
+    let name: String
 }
 
 /// GET /api/standalone-workouts/:id returns the workout object directly (not
@@ -136,6 +138,7 @@ nonisolated func standaloneWorkoutDisplayName(name: String?, category: String?, 
 extension StandaloneWorkoutSummaryDTO {
     var displayName: String { standaloneWorkoutDisplayName(name: name, category: category, order: order) }
     var isCustom: Bool { origin == .user }
+    var isIntervalWorkout: Bool { intervalTimeSeconds != nil && intervalRestSeconds != nil }
 }
 
 extension StandaloneWorkoutDetailDTO {

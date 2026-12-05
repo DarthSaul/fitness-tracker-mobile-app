@@ -32,7 +32,7 @@ final class LiveWorkoutViewModel {
     /// The fetched core-exercise catalog (GET /api/exercises/core), for the picker.
     private(set) var coreCatalog: [ExerciseDTO] = []
     /// Curated Core Strength circuits (GET /api/catalog?collection=core-strength).
-    private(set) var coreCircuits: [CatalogWorkoutDTO] = []
+    private(set) var coreCircuits: [StandaloneWorkoutSummaryDTO] = []
     /// The exercises the user has added to the circuit, in order. Seeded from the
     /// saved `coreWorkout` on load; edited locally until "Save" persists it.
     private(set) var coreSelectedExercises: [ExerciseDTO] = []
@@ -378,7 +378,7 @@ final class LiveWorkoutViewModel {
     /// Replaces the session's circuit with a copy of a curated one (PUT
     /// { standaloneWorkoutId }), then adopts + locks it like a manual save.
     @discardableResult
-    func applyCoreCircuit(_ circuit: CatalogWorkoutDTO) async -> Bool {
+    func applyCoreCircuit(_ circuit: StandaloneWorkoutSummaryDTO) async -> Bool {
         guard let session, !isSavingCore else { return false }
         isSavingCore = true
         actionError = nil
