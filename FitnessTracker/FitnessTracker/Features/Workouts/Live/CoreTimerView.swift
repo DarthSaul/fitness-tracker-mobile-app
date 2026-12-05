@@ -28,8 +28,8 @@ struct CoreTimerView: View {
     let onClose: (_ finished: Bool) -> Void
 
     @State private var showEndConfirm = false
-    /// Flips on the first press of play and never back: it fades the "Press
-    /// play to start!" hint out and brings End early in for good.
+    /// Flips on the first press of play and never back: it fades the "Start
+    /// below…" hint out and brings End early in for good.
     @State private var hasStarted = false
 
     var body: some View {
@@ -239,9 +239,10 @@ struct CoreTimerView: View {
         } else {
             VStack(spacing: 20) {
                 // Kept in the layout once faded, so nothing below shifts.
-                Text("Press play to start!")
+                Text("Start below when you're ready!")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .padding(.bottom, 8)
                     .opacity(hasStarted ? 0 : 1)
                     .accessibilityHidden(hasStarted)
 
@@ -255,9 +256,9 @@ struct CoreTimerView: View {
                         timer.toggle()
                     } label: {
                         Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
-                            .font(.system(size: 30, weight: .bold))
+                            .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 80, height: 80)
+                            .frame(width: 90, height: 90)
                             .background(Circle().fill(tint(for: currentKind)))
                             .contentTransition(.symbolEffect(.replace))
                     }
@@ -284,9 +285,9 @@ struct CoreTimerView: View {
     private func transportButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 56, height: 56)
+                .frame(width: 62, height: 62)
                 .background(Circle().fill(.regularMaterial))
         }
         .accessibilityLabel(label)
