@@ -141,6 +141,7 @@ struct StandaloneExerciseCard: View {
             actionButtons
         }
         .padding(.vertical, 8)
+        .environment(\.setGridLoadType, exercise.exercise.loadType)
     }
 
     private var gridHeader: some View {
@@ -149,7 +150,8 @@ struct StandaloneExerciseCard: View {
             weight: AnyView(Text("lb").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
             reps: AnyView(Text("Reps").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
             effort: AnyView(Text("Effort").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
-            trailing: AnyView(Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.secondary))
+            trailing: AnyView(Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
+            isHeader: true
         )
         .textCase(.uppercase)
         .padding(.bottom, 4)
@@ -238,13 +240,18 @@ private struct StandaloneSetGridRow: View {
     let reps: AnyView
     let effort: AnyView
     let trailing: AnyView
+    /// The column header: its weight cell is blanked for reps-only exercises.
+    var isHeader = false
+
+    @Environment(\.setGridLoadType) private var loadType
 
     var body: some View {
         HStack(spacing: 0) {
             number.frame(maxWidth: .infinity)
             // Reps before weight, matching the Log Set sheet's field order.
             reps.frame(maxWidth: .infinity)
-            weight.frame(maxWidth: .infinity)
+            SetGridLoadCell(loadType: loadType, isHeader: isHeader, weight: weight)
+                .frame(maxWidth: .infinity)
             effort.frame(maxWidth: .infinity)
             trailing.frame(maxWidth: .infinity)
         }

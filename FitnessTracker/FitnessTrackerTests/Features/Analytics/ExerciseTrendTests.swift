@@ -37,11 +37,11 @@ struct ExerciseTrendTests {
     func rangeFiltering() {
         let threeMonths = ExerciseTrend(history: history, range: .threeMonths, now: now)
         #expect(threeMonths.points.map(\.id) == ["a", "b", "c"])
-        #expect(threeMonths.current?.e1rm == 449)
+        #expect(threeMonths.current?.value == 449)
 
         let oneMonth = ExerciseTrend(history: history, range: .oneMonth, now: now)
         #expect(oneMonth.points.map(\.id) == ["c"])
-        #expect(oneMonth.current?.e1rm == 449)
+        #expect(oneMonth.current?.value == 449)
 
         #expect(ExerciseTrend(history: history, range: .all, now: now).points.count == 4)
     }
@@ -60,7 +60,7 @@ struct ExerciseTrendTests {
         let best = ExerciseTrend(history: history, range: .oneMonth, now: now).bestSet
         #expect(best?.weight == 385)
         #expect(best?.reps == 5)
-        #expect(best.map(ExerciseTrend.formatSet) == "385 × 5")
+        #expect(best.map { ExerciseTrend.formatSet($0, metric: .e1rm) } == "385 × 5")
     }
 
     @Test("recent sessions are newest first with their top set")
@@ -69,6 +69,64 @@ struct ExerciseTrendTests {
         #expect(sessions.map(\.id) == ["c", "b", "a", "old"])
         #expect(sessions[0].setCount == 2)
         #expect(sessions[0].topSet?.weight == 385)
+    }
+
+    // MARK: - Reps metric (BODYWEIGHT / BAND)
+
+    private func repsEntry(_ id: String, daysAgo: Double, reps: [Int?], bestReps: Int?) -> AnalyticsExerciseHistoryDTO.SessionEntry {
+        AnalyticsExerciseHistoryDTO.SessionEntry(
+            sessionId: id,
+            completedAt: now.addingTimeInterval(-daysAgo * 86_400),
+            type: "PROGRAM",
+            weekNumber: 1,
+            dayNumber: 1,
+            workoutLabel: nil,
+            sets: reps.map { .init(reps: $0, weight: nil, e1rm: nil) },
+            bestE1rm: nil,
+            totalVolume: nil,
+            bestReps: bestReps
+        )
+    }
+
+    @Test("the metric follows loadType: e1RM only for EXTERNAL")
+    func metricFromLoadType() {
+        #expect(ExerciseTrend.Metric(loadType: .external) == .e1rm)
+        #expect(ExerciseTrend.Metric(loadType: .bodyweight) == .reps)
+        #expect(ExerciseTrend.Metric(loadType: .band) == .reps)
+    }
+
+    @Test("the reps metric charts bestReps and leaves null sessions off the chart")
+    func repsPoints() {
+        let history = [
+            repsEntry("a", daysAgo: 30, reps: [10, 8], bestReps: 10),
+            repsEntry("empty", daysAgo: 20, reps: [nil], bestReps: nil),
+            repsEntry("b", daysAgo: 5, reps: [15, 12], bestReps: 15),
+        ]
+        let trend = ExerciseTrend(history: history, metric: .reps, range: .threeMonths, now: now)
+
+        #expect(trend.points.map(\.id) == ["a", "b"])
+        #expect(trend.current?.value == 15)
+        #expect(trend.change == 5)
+        #expect(trend.bestSet?.reps == 15)
+        #expect(trend.bestSet?.weight == nil)
+        #expect(trend.bestSet.map { ExerciseTrend.formatSet($0, metric: .reps) } == "15 reps")
+        #expect(trend.recentSessions.map(\.value) == [15, nil, 10])
+    }
+
+    @Test("the reps metric shows only reps, even for a set with a legacy weight")
+    func repsFormatIgnoresStoredWeight() {
+        let legacy = ExerciseTrend.TopSet(weight: 25, reps: 12, e1rm: 35, date: now)
+        #expect(ExerciseTrend.formatSet(legacy, metric: .reps) == "12 reps")
+        #expect(ExerciseTrend.formatSet(legacy, metric: .e1rm) == "25 × 12")
+        #expect(legacy.weight == 25)
+    }
+
+    @Test("the e1RM metric ignores bestReps")
+    func e1rmIgnoresReps() {
+        let history = [repsEntry("a", daysAgo: 5, reps: [15], bestReps: 15)]
+        let trend = ExerciseTrend(history: history, metric: .e1rm, range: .all, now: now)
+        #expect(trend.points.isEmpty)
+        #expect(trend.bestSet == nil)
     }
 
     @Test("gridlines are three round values bracketing the data")

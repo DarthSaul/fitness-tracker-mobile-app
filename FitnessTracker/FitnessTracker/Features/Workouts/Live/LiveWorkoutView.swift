@@ -346,14 +346,16 @@ struct LiveWorkoutView: View {
                 presentedSheet = .setLog(.template(
                     exerciseName: exercise.exercise.name,
                     programExerciseId: exercise.id,
-                    templateSet: templateSet
+                    templateSet: templateSet,
+                    loadType: exercise.exercise.loadType
                 ))
             },
             onAddExtraSet: {
                 presentedSheet = .setLog(.extra(
                     exerciseName: exercise.exercise.name,
                     programExerciseId: exercise.id,
-                    nextSetNumber: exercise.sets.count + viewModel.extraSets(forProgramExerciseId: exercise.id).count + 1
+                    nextSetNumber: exercise.sets.count + viewModel.extraSets(forProgramExerciseId: exercise.id).count + 1,
+                    loadType: exercise.exercise.loadType
                 ))
             },
             onSwap: {
@@ -535,7 +537,7 @@ struct LiveWorkoutView: View {
             // Sized to show the header, both fields, and the two "Copy
             // Previous" buttons without scrolling (expandable to large).
             setLogSheet(for: t)
-                .presentationDetents([.fraction(0.47), .large])
+                .presentationDetents(SetLogSheet.detents)
                 .presentationDragIndicator(.visible)
                 // Opaque grouped background so the live-workout content behind
                 // the drawer doesn't bleed through (the default is translucent).
@@ -571,7 +573,7 @@ struct LiveWorkoutView: View {
     private func setLogSheet(for target: SetEditTarget) -> some View {
         let vm = viewModel
         switch target {
-        case .template(let name, let peId, let templateSet):
+        case .template(let name, let peId, let templateSet, let loadType):
             let exerciseSetId = templateSet.id
             let existing = vm.completedSet(forExerciseSetId: exerciseSetId)
             let onSave: (Int?, Double?, Double?, String?) async -> Bool = { reps, weight, rpe, notes in
@@ -587,10 +589,11 @@ struct LiveWorkoutView: View {
                 templateSet: templateSet,
                 existing: existing,
                 previousSet: previousSet(forProgramExerciseId: peId, excludingCompletedSetId: existing?.id),
+                loadType: loadType,
                 onSave: onSave,
                 onDelete: onDelete
             ))
-        case .extra(let name, let peId, let nextSetNumber):
+        case .extra(let name, let peId, let nextSetNumber, let loadType):
             // Synthesize a placeholder template so SetLogSheet has somewhere to draw
             // its placeholders from. The values are nil-only — extra sets have no template.
             let placeholderTemplate = ExerciseSetDTO(
@@ -607,6 +610,7 @@ struct LiveWorkoutView: View {
                 templateSet: placeholderTemplate,
                 existing: nil,
                 previousSet: previousSet(forProgramExerciseId: peId, excludingCompletedSetId: nil),
+                loadType: loadType,
                 onSave: onSave,
                 onDelete: nil
             ))
@@ -713,13 +717,13 @@ struct LiveWorkoutView: View {
     }
 
     fileprivate enum SetEditTarget: Identifiable {
-        case template(exerciseName: String, programExerciseId: String, templateSet: ExerciseSetDTO)
-        case extra(exerciseName: String, programExerciseId: String, nextSetNumber: Int)
+        case template(exerciseName: String, programExerciseId: String, templateSet: ExerciseSetDTO, loadType: LoadType)
+        case extra(exerciseName: String, programExerciseId: String, nextSetNumber: Int, loadType: LoadType)
 
         var id: String {
             switch self {
-            case .template(_, _, let t): return "tpl-\(t.id)"
-            case .extra(_, let pe, let n): return "ext-\(pe)-\(n)"
+            case .template(_, _, let t, _): return "tpl-\(t.id)"
+            case .extra(_, let pe, let n, _): return "ext-\(pe)-\(n)"
             }
         }
     }

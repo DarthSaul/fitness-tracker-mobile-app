@@ -1,6 +1,6 @@
 import Foundation
 
-/// The range picker under the e1RM chart.
+/// The range picker under the trend chart.
 nonisolated enum TrendRange: String, CaseIterable, Identifiable, Sendable {
     case oneMonth = "1M"
     case threeMonths = "3M"
@@ -26,16 +26,29 @@ nonisolated enum TrendRange: String, CaseIterable, Identifiable, Sendable {
 /// `GET /api/analytics/exercises/:id` (which returns the exercise's full
 /// history, every set included) — so changing the range never refetches.
 nonisolated struct ExerciseTrend: Sendable {
+    /// What the chart tracks: best e1RM per session for exercises that log a
+    /// weight, most reps in one set per session for reps-only ones.
+    enum Metric: Sendable {
+        case e1rm
+        case reps
+
+        init(loadType: LoadType) {
+            self = loadType.logsWeight ? .e1rm : .reps
+        }
+    }
+
     struct Point: Identifiable, Equatable, Sendable {
         let id: String
         let date: Date
-        let e1rm: Double
+        /// e1RM in lb, or a rep count — per `metric`.
+        let value: Double
     }
 
     struct TopSet: Equatable, Sendable {
-        let weight: Double
+        /// Nil for a set logged without weight.
+        let weight: Double?
         let reps: Int
-        let e1rm: Double
+        let e1rm: Double?
         let date: Date
     }
 
@@ -44,58 +57,89 @@ nonisolated struct ExerciseTrend: Sendable {
         let date: Date
         let setCount: Int
         let topSet: TopSet?
-        let e1rm: Double?
+        /// The session's best e1RM or most reps, per `metric`.
+        let value: Double?
     }
 
-    /// Sessions with an e1RM inside the range, oldest first.
+    let metric: Metric
+    /// Sessions with a value inside the range, oldest first. Sessions without
+    /// one are left off rather than plotted at zero.
     let points: [Point]
-    /// The most recent e1RM overall — the headline number, whatever the range.
+    /// The most recent value overall — the headline number, whatever the range.
     let current: Point?
     /// Change across the range (last − first point); nil with fewer than two.
     let change: Double?
     /// When the range's first point was, for "since Jul".
     let changeSince: Date?
-    /// The all-time best set by e1RM.
+    /// The all-time best set: highest e1RM, or most reps.
     let bestSet: TopSet?
     /// Every session, newest first.
     let recentSessions: [RecentSession]
 
-    init(history: [AnalyticsExerciseHistoryDTO.SessionEntry], range: TrendRange, now: Date = .now) {
+    init(
+        history: [AnalyticsExerciseHistoryDTO.SessionEntry],
+        metric: Metric = .e1rm,
+        range: TrendRange,
+        now: Date = .now
+    ) {
         let chronological = history.sorted { $0.completedAt < $1.completedAt }
+        let value: (AnalyticsExerciseHistoryDTO.SessionEntry) -> Double? = switch metric {
+        case .e1rm: { $0.bestE1rm }
+        case .reps: { $0.bestReps.map(Double.init) }
+        }
         let allPoints = chronological.compactMap { entry in
-            entry.bestE1rm.map { Point(id: entry.sessionId, date: entry.completedAt, e1rm: $0) }
+            value(entry).map { Point(id: entry.sessionId, date: entry.completedAt, value: $0) }
         }
         let cutoff = range.days.map { now.addingTimeInterval(-Double($0) * 86_400) }
         let points = cutoff.map { cutoff in allPoints.filter { $0.date >= cutoff } } ?? allPoints
 
+        self.metric = metric
         self.points = points
         current = allPoints.last
         if points.count >= 2, let first = points.first, let last = points.last {
-            change = last.e1rm - first.e1rm
+            change = last.value - first.value
             changeSince = first.date
         } else {
             change = nil
             changeSince = nil
         }
 
-        bestSet = chronological
-            .flatMap { entry in entry.sets.compactMap { Self.topSet($0, date: entry.completedAt) } }
-            .max { $0.e1rm < $1.e1rm }
+        let topSets = chronological.map { entry in
+            entry.sets
+                .compactMap { Self.topSet($0, metric: metric, date: entry.completedAt) }
+                .max { Self.rank($0, metric) < Self.rank($1, metric) }
+        }
+        bestSet = topSets.compactMap { $0 }.max { Self.rank($0, metric) < Self.rank($1, metric) }
 
-        recentSessions = chronological.reversed().map { entry in
+        recentSessions = zip(chronological, topSets).reversed().map { entry, topSet in
             RecentSession(
                 id: entry.sessionId,
                 date: entry.completedAt,
                 setCount: entry.sets.count,
-                topSet: entry.sets.compactMap { Self.topSet($0, date: entry.completedAt) }.max { $0.e1rm < $1.e1rm },
-                e1rm: entry.bestE1rm
+                topSet: topSet,
+                value: value(entry)
             )
         }
     }
 
-    private static func topSet(_ set: AnalyticsExerciseHistoryDTO.SessionSet, date: Date) -> TopSet? {
-        guard let weight = set.weight, let reps = set.reps, let e1rm = set.e1rm else { return nil }
-        return TopSet(weight: weight, reps: reps, e1rm: e1rm, date: date)
+    /// A set that counts toward the metric: e1RM needs weight, reps and an
+    /// e1RM; most reps needs only reps.
+    private static func topSet(_ set: AnalyticsExerciseHistoryDTO.SessionSet, metric: Metric, date: Date) -> TopSet? {
+        guard let reps = set.reps else { return nil }
+        switch metric {
+        case .e1rm:
+            guard let weight = set.weight, let e1rm = set.e1rm else { return nil }
+            return TopSet(weight: weight, reps: reps, e1rm: e1rm, date: date)
+        case .reps:
+            return TopSet(weight: set.weight, reps: reps, e1rm: set.e1rm, date: date)
+        }
+    }
+
+    private static func rank(_ set: TopSet, _ metric: Metric) -> Double {
+        switch metric {
+        case .e1rm: set.e1rm ?? 0
+        case .reps: Double(set.reps)
+        }
     }
 
     // MARK: - Chart scale
@@ -135,9 +179,14 @@ nonisolated struct ExerciseTrend: Sendable {
         return "±0"
     }
 
-    /// "405 × 3".
-    static func formatSet(_ set: TopSet) -> String {
-        "\(formatWeight(set.weight)) × \(set.reps)"
+    /// "405 × 3" for the e1RM metric; "15 reps" for the reps metric, even
+    /// when the set has a weight logged before the exercise became reps-only
+    /// (or, under e1RM, a set with no weight).
+    static func formatSet(_ set: TopSet, metric: Metric) -> String {
+        guard metric == .e1rm, let weight = set.weight else {
+            return "\(set.reps) rep\(set.reps == 1 ? "" : "s")"
+        }
+        return "\(formatWeight(weight)) × \(set.reps)"
     }
 
     static func formatWeight(_ weight: Double) -> String {

@@ -280,7 +280,8 @@ struct StandaloneLiveWorkoutView: View {
                                 presentedSheet = .setLog(.template(
                                     exerciseName: exercise.exercise.name,
                                     exerciseId: exercise.id,
-                                    templateSet: templateSet
+                                    templateSet: templateSet,
+                                    loadType: exercise.exercise.loadType
                                 ))
                             },
                             onAddExtraSet: {
@@ -294,7 +295,8 @@ struct StandaloneLiveWorkoutView: View {
                                     exerciseName: exercise.exercise.name,
                                     exerciseId: exercise.id,
                                     nextSetNumber: exercise.sets.count
-                                        + viewModel.extraSets(forExerciseName: exercise.exercise.name).count + 1
+                                        + viewModel.extraSets(forExerciseName: exercise.exercise.name).count + 1,
+                                    loadType: exercise.exercise.loadType
                                 ))
                             },
                             onShowTrend: {
@@ -457,7 +459,7 @@ struct StandaloneLiveWorkoutView: View {
         switch target {
         case .setLog(let t):
             setLogSheet(for: t)
-                .presentationDetents([.fraction(0.47), .large])
+                .presentationDetents(SetLogSheet.detents)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         case .trend(let t):
@@ -480,7 +482,7 @@ struct StandaloneLiveWorkoutView: View {
     private func setLogSheet(for target: SetEditTarget) -> some View {
         let vm = viewModel
         switch target {
-        case .template(let name, _, let templateSet):
+        case .template(let name, _, let templateSet, let loadType):
             let templateSetId = templateSet.id
             let existing = vm.completedSet(forTemplateSetId: templateSetId)
             let onSave: (Int?, Double?, Double?, String?) async -> Bool = { reps, weight, rpe, notes in
@@ -496,10 +498,11 @@ struct StandaloneLiveWorkoutView: View {
                 templateSet: placeholderTemplate(from: templateSet),
                 existing: completedSetForSheet(existing),
                 previousSet: previousSet(forExerciseName: name, excludingCompletedSetId: existing?.id),
+                loadType: loadType,
                 onSave: onSave,
                 onDelete: onDelete
             ))
-        case .extra(let name, let exerciseId, let nextSetNumber):
+        case .extra(let name, let exerciseId, let nextSetNumber, let loadType):
             // Synthesize a value-free placeholder template — extra sets have no
             // prescription (same trick as the program flow).
             let placeholder = ExerciseSetDTO(
@@ -516,6 +519,7 @@ struct StandaloneLiveWorkoutView: View {
                 templateSet: placeholder,
                 existing: nil,
                 previousSet: previousSet(forExerciseName: name, excludingCompletedSetId: nil),
+                loadType: loadType,
                 onSave: onSave,
                 onDelete: nil
             ))
@@ -610,13 +614,13 @@ struct StandaloneLiveWorkoutView: View {
     }
 
     fileprivate enum SetEditTarget: Identifiable {
-        case template(exerciseName: String, exerciseId: String, templateSet: StandaloneWorkoutSetDTO)
-        case extra(exerciseName: String, exerciseId: String, nextSetNumber: Int)
+        case template(exerciseName: String, exerciseId: String, templateSet: StandaloneWorkoutSetDTO, loadType: LoadType)
+        case extra(exerciseName: String, exerciseId: String, nextSetNumber: Int, loadType: LoadType)
 
         var id: String {
             switch self {
-            case .template(_, _, let t): return "tpl-\(t.id)"
-            case .extra(_, let exerciseId, let n): return "ext-\(exerciseId)-\(n)"
+            case .template(_, _, let t, _): return "tpl-\(t.id)"
+            case .extra(_, let exerciseId, let n, _): return "ext-\(exerciseId)-\(n)"
             }
         }
     }

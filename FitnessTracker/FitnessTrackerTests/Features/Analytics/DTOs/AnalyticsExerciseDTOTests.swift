@@ -143,6 +143,48 @@ struct AnalyticsExerciseDTOTests {
         #expect(dto.history[0].contextLabel == "Standalone")
     }
 
+    @Test("a bodyweight exercise decodes its loadType and bestReps")
+    func bodyweightHistoryDecodes() throws {
+        let json = #"""
+        {
+          "exercise": { "id": "e1", "name": "Pushups", "loadType": "BODYWEIGHT" },
+          "history": [
+            {
+              "sessionId": "s1",
+              "completedAt": "2026-12-04T18:00:00.000Z",
+              "sets": [{ "reps": 15, "weight": null, "e1rm": null }, { "reps": 12, "weight": null, "e1rm": null }],
+              "bestE1rm": null,
+              "bestReps": 15,
+              "totalVolume": null
+            }
+          ]
+        }
+        """#.data(using: .utf8)!
+
+        let dto = try decoder.decode(AnalyticsExerciseHistoryDTO.self, from: json)
+
+        #expect(dto.exercise.loadType == .bodyweight)
+        #expect(dto.history[0].bestReps == 15)
+        #expect(dto.history[0].bestE1rm == nil)
+    }
+
+    @Test("a payload without loadType or bestReps reads as EXTERNAL with no reps value")
+    func legacyPayloadDefaults() throws {
+        let json = #"""
+        {
+          "exercise": { "id": "e1", "name": "Back Squat" },
+          "history": [
+            { "sessionId": "s1", "completedAt": "2026-05-03T18:00:00Z", "sets": [], "bestE1rm": null, "totalVolume": null }
+          ]
+        }
+        """#.data(using: .utf8)!
+
+        let dto = try decoder.decode(AnalyticsExerciseHistoryDTO.self, from: json)
+
+        #expect(dto.exercise.loadType == .external)
+        #expect(dto.history[0].bestReps == nil)
+    }
+
     @Test("standalone entry with an empty workout label falls back to Standalone")
     func standaloneEntryWithEmptyLabelFallsBack() throws {
         let json = #"""

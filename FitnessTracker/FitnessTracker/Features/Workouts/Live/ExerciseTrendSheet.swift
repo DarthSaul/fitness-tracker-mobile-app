@@ -51,7 +51,7 @@ struct ExerciseTrendSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(sortedHistory) { entry in
-                    SessionRow(entry: entry)
+                    SessionRow(entry: entry, logsWeight: history.exercise.loadType.logsWeight)
                 }
             }
         } else {
@@ -78,6 +78,8 @@ struct ExerciseTrendSheet: View {
 
 private struct SessionRow: View {
     let entry: AnalyticsExerciseHistoryDTO.SessionEntry
+    /// False for reps-only exercises, which show most reps instead of e1RM.
+    let logsWeight: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -104,7 +106,11 @@ private struct SessionRow: View {
                     }
                 }
             }
-            if let bestE1rm = entry.bestE1rm {
+            if !logsWeight, let bestReps = entry.bestReps {
+                Text("Most reps: \(bestReps)")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            } else if logsWeight, let bestE1rm = entry.bestE1rm {
                 Text("Best e1RM: \(formatDouble(bestE1rm))")
                     .font(.caption)
                     .foregroundStyle(.green)

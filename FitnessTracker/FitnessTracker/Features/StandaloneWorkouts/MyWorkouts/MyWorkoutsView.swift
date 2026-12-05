@@ -123,21 +123,13 @@ struct MyWorkoutsView: View {
     /// Floats over the list's bottom edge; the safe-area inset keeps the last
     /// rows scrollable out from under it.
     private var freestyleButton: some View {
-        Button {
+        FloatingWorkoutButton(
+            title: freestyle.isStarting ? "Starting…" : "Start a workout",
+            systemImage: "figure.strengthtraining.traditional",
+            isBusy: freestyle.isStarting
+        ) {
             Task { present(await freestyle.start()) }
-        } label: {
-            // Same face as Home's green Start workout button.
-            PrimaryWorkoutButtonLabel(
-                title: freestyle.isStarting ? "Starting…" : "Start a workout",
-                systemImage: "figure.strengthtraining.traditional"
-            )
         }
-        .buttonStyle(.plain)
-        .disabled(freestyle.isStarting)
-        .opacity(freestyle.isStarting ? 0.6 : 1)
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-        .padding(.horizontal)
-        .padding(.bottom, 8)
         .accessibilityHint("Starts an empty workout you build as you train")
     }
 
