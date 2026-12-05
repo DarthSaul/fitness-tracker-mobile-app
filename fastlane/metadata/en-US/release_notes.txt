@@ -1,11 +1,11 @@
 New in this build:
 
-- Custom workouts: build your own workouts and schedule them on any day, with or without a program.
-- Freestyle workouts: start a workout on the fly and log whatever you do.
-- Paged workout view: step through a live workout one exercise at a time.
-- Workout ratings: give a completed workout a thumbs up or down and an optional note. Ratings are private to you.
-- Photo backdrops: Home and the other tabs now have a photo header that fades into a gradient as you scroll.
-- Rename workouts whenever you like, copy your previous sets more precisely, and zoom photos more smoothly.
-- Friends: you'll be asked to accept the terms of use before your first post.
+- Bodyweight and band exercises: log reps without a weight. These exercises show "Bodyweight" or "Band" instead of a weight field and track your progress by most reps.
+- Exercise filters: narrow the exercise picker by muscle, equipment and movement pattern. Each exercise now shows the muscles it works.
+- Interval timer: redesigned with a progress ring, a strip showing the whole circuit, an up-next card, skip back and forward, and a 3-2-1 countdown with haptics. The screen stays awake while the timer runs.
+- Core Strength circuits: choose a ready-made circuit as your core finisher and run it in the interval timer.
+- On Demand: browse the full workout catalog and filter it by collection. Interval workouts now open straight into the interval timer.
+- Settings > About now links to the Privacy Policy and Terms of Use.
+- Progress lists History first, and Program opens on Explore.
 
-Please try creating a custom or freestyle workout, completing it in the paged view and rating it afterwards. Tell us about anything that feels off.
+Please try logging a bodyweight exercise, filtering the exercise picker, and running a Core Strength circuit or an interval workout from On Demand. Tell us about anything that feels off.
