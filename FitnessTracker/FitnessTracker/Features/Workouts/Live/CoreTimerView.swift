@@ -28,6 +28,9 @@ struct CoreTimerView: View {
     let onClose: (_ finished: Bool) -> Void
 
     @State private var showEndConfirm = false
+    /// Flips on the first press of play and never back: it fades the "Press
+    /// play to start!" hint out and brings End early in for good.
+    @State private var hasStarted = false
 
     var body: some View {
         ZStack {
@@ -49,10 +52,8 @@ struct CoreTimerView: View {
             }
             .padding()
         }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-            timer.start()
-        }
+        // Mounts paused: the user starts the circuit with play when ready.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
             // Safety net: stop ticking if the cover goes away for any reason.
             timer.pause()
@@ -237,10 +238,22 @@ struct CoreTimerView: View {
             .tint(.green)
         } else {
             VStack(spacing: 20) {
+                // Kept in the layout once faded, so nothing below shifts.
+                Text("Press play to start!")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .opacity(hasStarted ? 0 : 1)
+                    .accessibilityHidden(hasStarted)
+
                 HStack(spacing: 40) {
                     transportButton("backward.end.fill", label: "Previous") { timer.skipBack() }
 
-                    Button { timer.toggle() } label: {
+                    Button {
+                        if !hasStarted {
+                            withAnimation(.easeOut(duration: 0.4)) { hasStarted = true }
+                        }
+                        timer.toggle()
+                    } label: {
                         Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
                             .font(.system(size: 30, weight: .bold))
                             .foregroundStyle(.white)
@@ -248,14 +261,22 @@ struct CoreTimerView: View {
                             .background(Circle().fill(tint(for: currentKind)))
                             .contentTransition(.symbolEffect(.replace))
                     }
-                    .accessibilityLabel(timer.isRunning ? "Pause" : "Resume")
+                    .accessibilityLabel(timer.isRunning ? "Pause" : (hasStarted ? "Resume" : "Start"))
 
                     transportButton("forward.end.fill", label: "Skip") { timer.skipForward() }
                 }
+                // Visual nudge only: offset doesn't move the layout, so the
+                // hint above and End early below stay exactly where they are.
+                .offset(y: -5)
                 .sensoryFeedback(.selection, trigger: timer.isRunning)
 
+                // Space reserved before the first start so nothing jumps when
+                // it appears; then it stays for the rest of the screen's life.
                 Button("End early", role: .destructive) { showEndConfirm = true }
                     .font(.body.weight(.semibold))
+                    .opacity(hasStarted ? 1 : 0)
+                    .disabled(!hasStarted)
+                    .accessibilityHidden(!hasStarted)
             }
         }
     }
