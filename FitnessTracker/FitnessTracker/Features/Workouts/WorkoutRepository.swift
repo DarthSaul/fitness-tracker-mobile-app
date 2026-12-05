@@ -82,6 +82,23 @@ final class WorkoutRepository {
         try await apiClient.send(.getCoreExercises)
     }
 
+    /// GET /api/catalog?collection=core-strength — the curated interval
+    /// circuits, in display order. Filtered to interval workouts defensively.
+    func getCoreStrengthCircuits() async throws -> [CatalogWorkoutDTO] {
+        let rows: [CatalogWorkoutDTO] = try await apiClient.send(.getCatalog(collection: "core-strength"))
+        return rows.filter(\.isIntervalWorkout)
+    }
+
+    /// PUT /api/workouts/:sessionId/core-workout { standaloneWorkoutId } —
+    /// replace the circuit with a copy of a curated one.
+    @discardableResult
+    func copyCoreCircuit(sessionId: String, standaloneWorkoutId: String) async throws -> CoreWorkoutDTO {
+        try await apiClient.send(.copyCoreCircuit(
+            sessionId: sessionId,
+            body: CopyCoreCircuitBody(standaloneWorkoutId: standaloneWorkoutId)
+        ))
+    }
+
     /// PUT /api/workouts/:sessionId/core-workout — create or replace the circuit.
     @discardableResult
     func saveCoreWorkout(sessionId: String, timeSeconds: Int, restSeconds: Int, exerciseIds: [String]) async throws -> CoreWorkoutDTO {

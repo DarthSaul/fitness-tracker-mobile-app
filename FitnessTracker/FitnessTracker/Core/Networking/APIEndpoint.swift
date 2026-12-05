@@ -89,6 +89,9 @@ enum APIEndpoint {
     case saveCoreWorkout(sessionId: String, body: SaveCoreWorkoutBody)
     case completeCoreWorkout(sessionId: String, body: CompleteCoreWorkoutBody?)
     case deleteCoreWorkout(sessionId: String)
+    /// Same PUT as `saveCoreWorkout`, copying a curated interval workout (Core
+    /// Strength) into the session's circuit. docs/API_CONTRACT_CORE_STRENGTH.md.
+    case copyCoreCircuit(sessionId: String, body: CopyCoreCircuitBody)
 
     // Workout ratings (private to the owner; COMPLETED sessions only for PUT)
     case rateWorkout(sessionId: String, body: WorkoutRatingBody)
@@ -98,6 +101,8 @@ enum APIEndpoint {
 
     // Standalone workouts (catalog)
     case getStandaloneWorkouts(category: String?)
+    /// GET /api/catalog — every curated workout, optionally one collection.
+    case getCatalog(collection: String?)
     case getStandaloneWorkout(id: String)
     // Custom workouts ("My Workouts"), docs/API_CONTRACT_CUSTOM_WORKOUTS.md
     case getMyStandaloneWorkouts
@@ -253,7 +258,8 @@ extension APIEndpoint {
         case .swapExercise(let workoutId, let programExerciseId, _):
             return "/api/workouts/\(workoutId)/exercises/\(programExerciseId)/swap"
         case .addAdHocSet(let workoutId, _): return "/api/workouts/\(workoutId)/ad-hoc-sets"
-        case .saveCoreWorkout(let sessionId, _): return "/api/workouts/\(sessionId)/core-workout"
+        case .saveCoreWorkout(let sessionId, _), .copyCoreCircuit(let sessionId, _):
+            return "/api/workouts/\(sessionId)/core-workout"
         case .completeCoreWorkout(let sessionId, _): return "/api/workouts/\(sessionId)/core-workout/complete"
         case .deleteCoreWorkout(let sessionId): return "/api/workouts/\(sessionId)/core-workout"
         case .rateWorkout(let sessionId, _), .clearWorkoutRating(let sessionId):
@@ -263,6 +269,7 @@ extension APIEndpoint {
 
         // Standalone workouts
         case .getStandaloneWorkouts: return "/api/standalone-workouts"
+        case .getCatalog: return "/api/catalog"
         case .getStandaloneWorkout(let id): return "/api/standalone-workouts/\(id)"
         case .getMyStandaloneWorkouts: return "/api/standalone-workouts/mine"
         case .createStandaloneWorkout: return "/api/standalone-workouts"
@@ -362,7 +369,7 @@ extension APIEndpoint {
              .getUserPrograms, .getActiveUserProgram, .getActiveProgramSessions,
              .getScheduledWorkouts,
              .getActiveWorkout, .getHistory, .getHistoryDates, .getWorkout,
-             .getStandaloneWorkouts, .getStandaloneWorkout,
+             .getStandaloneWorkouts, .getStandaloneWorkout, .getCatalog,
              .getMyStandaloneWorkouts,
              .getActiveStandaloneSessions, .getStandaloneSession,
              .getExercises, .getCoreExercises, .getExerciseNotes, .getExerciseInfo,
@@ -401,7 +408,7 @@ extension APIEndpoint {
             return .patch
 
         case .replaceStandaloneWorkout,
-             .updateExerciseNotes, .saveCoreWorkout,
+             .updateExerciseNotes, .saveCoreWorkout, .copyCoreCircuit,
              .rateWorkout, .rateStandaloneSession,
              .addReaction:
             return .put
@@ -443,6 +450,7 @@ extension APIEndpoint {
         case .swapExercise(_, _, let b): return b
         case .addAdHocSet(_, let b): return b
         case .saveCoreWorkout(_, let b): return b
+        case .copyCoreCircuit(_, let b): return b
         case .completeCoreWorkout(_, let b): return b
         case .rateWorkout(_, let b): return b
         case .rateStandaloneSession(_, let b): return b
@@ -522,6 +530,10 @@ extension APIEndpoint {
         case .getStandaloneWorkouts(let category):
             guard let category, !category.isEmpty else { return nil }
             return [URLQueryItem(name: "category", value: category)]
+
+        case .getCatalog(let collection):
+            guard let collection, !collection.isEmpty else { return nil }
+            return [URLQueryItem(name: "collection", value: collection)]
 
         case .searchUsers(let query):
             return [URLQueryItem(name: "q", value: query)]
@@ -718,6 +730,12 @@ nonisolated struct SaveCoreWorkoutBody: Encodable, Sendable {
     let timeSeconds: Int
     let restSeconds: Int
     let exerciseIds: [String]
+}
+
+/// PUT /api/workouts/:sessionId/core-workout with a curated interval
+/// workout's id: the server copies its timing and intervals, in order.
+nonisolated struct CopyCoreCircuitBody: Encodable, Sendable {
+    let standaloneWorkoutId: String
 }
 
 /// PATCH /api/workouts/:sessionId/core-workout/complete. Sent only when we have

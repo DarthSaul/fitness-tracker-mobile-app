@@ -28,6 +28,24 @@ nonisolated struct StandaloneWorkoutSummaryDTO: Codable, Sendable, Equatable, Id
     }
 }
 
+/// One row of `GET /api/catalog` (docs/API_CONTRACT_ON_DEMAND_CATALOG.md).
+/// Only the fields the Core Strength picker needs are decoded. The interval
+/// pair is set only on an interval workout (a timed circuit), else both null.
+/// The list carries no interval count, so a row can't show its total duration.
+nonisolated struct CatalogWorkoutDTO: Codable, Sendable, Equatable, Identifiable {
+    let id: String
+    let slug: String?
+    let name: String?
+    let description: String?
+    let category: String?
+    let order: Int?
+    var intervalTimeSeconds: Int? = nil
+    var intervalRestSeconds: Int? = nil
+
+    var displayName: String { standaloneWorkoutDisplayName(name: name, category: category, order: order) }
+    var isIntervalWorkout: Bool { intervalTimeSeconds != nil && intervalRestSeconds != nil }
+}
+
 /// GET /api/standalone-workouts/:id returns the workout object directly (not
 /// wrapped), with the full template nesting. Also embedded as `workout` in the
 /// session detail response — note that there the nested `exercise` only carries

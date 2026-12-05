@@ -31,6 +31,8 @@ final class LiveWorkoutViewModel {
     // MARK: Core workout (server-backed)
     /// The fetched core-exercise catalog (GET /api/exercises/core), for the picker.
     private(set) var coreCatalog: [ExerciseDTO] = []
+    /// Curated Core Strength circuits (GET /api/catalog?collection=core-strength).
+    private(set) var coreCircuits: [CatalogWorkoutDTO] = []
     /// The exercises the user has added to the circuit, in order. Seeded from the
     /// saved `coreWorkout` on load; edited locally until "Save" persists it.
     private(set) var coreSelectedExercises: [ExerciseDTO] = []
@@ -352,6 +354,49 @@ final class LiveWorkoutViewModel {
     }
 
     /// Appends a catalog exercise to the circuit (no-op if already present).
+    /// Fetches the Core Strength circuits once (idempotent). Best-effort: the
+    /// section just stays hidden if this fails.
+    func loadCoreCircuits() async {
+        guard coreCircuits.isEmpty else { return }
+        do {
+            coreCircuits = try await repository.getCoreStrengthCircuits()
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+        } catch {
+            Logger.data.error("loadCoreCircuits failed: \(error)")
+        }
+    }
+
+    /// Name of the curated circuit the saved plan was copied from, or nil for a
+    /// hand-built plan. Hidden while unlocked for editing, since the next save
+    /// is hand-built and the server then clears the source.
+    var coreSourceName: String? {
+        guard isCoreWorkoutLocked, let source = coreWorkout?.sourceStandaloneWorkout else { return nil }
+        return source.name ?? "Core Strength"
+    }
+
+    /// Replaces the session's circuit with a copy of a curated one (PUT
+    /// { standaloneWorkoutId }), then adopts + locks it like a manual save.
+    @discardableResult
+    func applyCoreCircuit(_ circuit: CatalogWorkoutDTO) async -> Bool {
+        guard let session, !isSavingCore else { return false }
+        isSavingCore = true
+        actionError = nil
+        defer { isSavingCore = false }
+        do {
+            let saved = try await repository.copyCoreCircuit(sessionId: session.id, standaloneWorkoutId: circuit.id)
+            adoptCoreWorkout(saved)
+            return true
+        } catch let apiError as APIError where apiError == .unauthorized {
+            await sessionManager.signOut()
+            return false
+        } catch {
+            Logger.data.error("applyCoreCircuit failed: \(error)")
+            actionError = error.localizedDescription
+            return false
+        }
+    }
+
     /// Local only — persisted on the next `saveCoreWorkout`.
     func addCoreExercise(_ exercise: ExerciseDTO) {
         guard !coreSelectedExercises.contains(where: { $0.id == exercise.id }) else { return }
@@ -359,6 +404,13 @@ final class LiveWorkoutViewModel {
     }
 
     /// Removes an exercise from the circuit (local only).
+    /// Removes the entry at `index` only. Curated circuits can repeat an
+    /// exercise ("x2"), so the view removes by position, not by id.
+    func removeCoreExercise(at index: Int) {
+        guard coreSelectedExercises.indices.contains(index) else { return }
+        coreSelectedExercises.remove(at: index)
+    }
+
     func removeCoreExercise(_ exercise: ExerciseDTO) {
         coreSelectedExercises.removeAll { $0.id == exercise.id }
     }

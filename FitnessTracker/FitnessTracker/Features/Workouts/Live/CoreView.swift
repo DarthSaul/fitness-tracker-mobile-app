@@ -3,7 +3,9 @@ import SwiftUI
 /// Destination for the "Core" exercise group, pushed from the "Core" row on the
 /// live workout screen.
 ///
-/// Two areas:
+/// Three areas:
+/// - **Core Strength** — pick a curated circuit (copied into this session's
+///   plan by the server), when the collection is available.
 /// - **Setup** — a Time / Rest config row + an "Add core exercise" button that
 ///   opens a picker of the server core-exercise catalog.
 /// - **Your core workout** — the picked exercises (leading circled badges),
@@ -20,6 +22,11 @@ struct CoreView: View {
     @State private var showAddExercise = false
     /// The running core-workout timer, if "Start" was pressed.
     @State private var runningTimer: CoreWorkoutTimer?
+    /// Whether the Core Strength circuit picker sheet is showing.
+    @State private var showCircuitPicker = false
+    /// A picked circuit waiting on "Replace your core workout?" confirmation.
+    @State private var pendingCircuit: CatalogWorkoutDTO?
+    @State private var showReplaceConfirm = false
 
     /// Catalog exercises not yet added — what the picker offers.
     private var availableExercises: [ExerciseDTO] {
@@ -36,6 +43,16 @@ struct CoreView: View {
 
     var body: some View {
         Form {
+            if !viewModel.coreCircuits.isEmpty {
+                Section {
+                    chooseCircuitButton
+                } header: {
+                    Text("Core Strength")
+                } footer: {
+                    Text("Curated timed circuits. Or build your own below.")
+                }
+            }
+
             Section("Setup") {
                 setupConfigRow
                 addCoreButton
@@ -47,13 +64,14 @@ struct CoreView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(Array(viewModel.coreSelectedExercises.enumerated()), id: \.element.id) { index, exercise in
-                        coreExercise(exercise, number: index + 1)
+                    // Positional ids: curated circuits can repeat an exercise.
+                    ForEach(Array(viewModel.coreSelectedExercises.enumerated()), id: \.offset) { index, exercise in
+                        coreExercise(exercise, index: index)
                     }
                 }
             } header: {
                 HStack {
-                    Text("Your core workout")
+                    Text(viewModel.coreSourceName ?? "Your core workout")
                     Spacer()
                     if let estimate = viewModel.coreEstimatedSeconds {
                         Text(formatEstimate(estimate))
@@ -82,6 +100,25 @@ struct CoreView: View {
             }
         }
         .task { await viewModel.loadCoreCatalog() }
+        .task { await viewModel.loadCoreCircuits() }
+        // Act once the sheet is gone, so the confirmation alert isn't presented
+        // on top of a dismissing sheet.
+        .sheet(isPresented: $showCircuitPicker, onDismiss: handlePickedCircuit) {
+            CoreCircuitPickerSheet(circuits: viewModel.coreCircuits) { circuit in
+                pendingCircuit = circuit
+            }
+        }
+        .confirmationAlert(
+            "Replace your core workout?",
+            isPresented: $showReplaceConfirm,
+            message: "\(pendingCircuit?.displayName ?? "This circuit") will replace the exercises and timing you've set up.",
+            confirmLabel: "Replace"
+        ) {
+            if let circuit = pendingCircuit {
+                pendingCircuit = nil
+                Task { await viewModel.applyCoreCircuit(circuit) }
+            }
+        }
         .sheet(isPresented: $showAddExercise) {
             CoreExercisePickerSheet(available: availableExercises) { exercise in
                 viewModel.addCoreExercise(exercise)
@@ -142,20 +179,50 @@ struct CoreView: View {
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
+    /// "Choose a circuit" — opens the Core Strength picker. Like the add
+    /// button, frozen while the plan is locked (tap Edit to switch circuits).
+    private var chooseCircuitButton: some View {
+        let disabled = viewModel.isCoreWorkoutLocked || viewModel.isSavingCore
+        return Button {
+            pendingCircuit = nil   // drop a pick whose replace was cancelled
+            showCircuitPicker = true
+        } label: {
+            Label("Choose a circuit", systemImage: "timer")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(disabled ? Color.secondary : Color.accentColor)
+        .disabled(disabled)
+    }
+
+    /// Applies the circuit picked in the sheet: straight away into an empty
+    /// plan, or after "Replace your core workout?" when there's one already.
+    private func handlePickedCircuit() {
+        guard let circuit = pendingCircuit else { return }
+        if viewModel.coreSelectedExercises.isEmpty {
+            pendingCircuit = nil
+            Task { await viewModel.applyCoreCircuit(circuit) }
+        } else {
+            showReplaceConfirm = true
+        }
+    }
+
     // MARK: - Your core workout
 
     /// One added core exercise: a leading circled position badge, its name, and a
     /// remove control that hides once the workout is locked.
     @ViewBuilder
-    private func coreExercise(_ exercise: ExerciseDTO, number: Int) -> some View {
+    private func coreExercise(_ exercise: ExerciseDTO, index: Int) -> some View {
         HStack(spacing: 12) {
-            numberBadge(number)
+            numberBadge(index + 1)
             Text(exercise.name)
                 .font(.headline)
             Spacer()
             if !viewModel.isCoreWorkoutLocked {
                 Button(role: .destructive) {
-                    viewModel.removeCoreExercise(exercise)
+                    viewModel.removeCoreExercise(at: index)
                 } label: {
                     Image(systemName: "trash")
                 }
@@ -318,5 +385,55 @@ private struct CoreExercisePickerSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Core Strength circuit picker
+
+/// Lists the curated Core Strength circuits. Picking one replaces this
+/// session's plan (asking first if a plan is already there).
+private struct CoreCircuitPickerSheet: View {
+    let circuits: [CatalogWorkoutDTO]
+    let onPick: (CatalogWorkoutDTO) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(circuits) { circuit in
+                Button {
+                    onPick(circuit)
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(circuit.displayName)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text(timing(circuit))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .navigationTitle("Core Strength")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    /// "45s on · 15s rest". The catalog row has no interval count, so the
+    /// total duration isn't shown here (it's in the name, e.g. "6-Min").
+    private func timing(_ circuit: CatalogWorkoutDTO) -> String {
+        let on = circuit.intervalTimeSeconds ?? 0
+        let rest = circuit.intervalRestSeconds ?? 0
+        return rest > 0 ? "\(on)s on \u{00B7} \(rest)s rest" : "\(on)s on \u{00B7} no rest"
     }
 }
