@@ -7,7 +7,7 @@ enum AppTab: Hashable, Sendable {
 
 /// The two sections of the Progress tab, in display order.
 enum ProgressSection: String, Hashable, Sendable, CaseIterable, Identifiable {
-    case overview, history
+    case history, overview
 
     var id: String { rawValue }
 
@@ -21,7 +21,7 @@ enum ProgressSection: String, Hashable, Sendable, CaseIterable, Identifiable {
 
 /// The two sections of the Program tab.
 enum ProgramSection: String, Hashable, Sendable, CaseIterable, Identifiable {
-    case manage, explore
+    case explore, manage
 
     var id: String { rawValue }
 
@@ -47,14 +47,14 @@ final class TabSelection {
         didSet { defaults.set(progressSection.rawValue, forKey: Self.progressSectionDefaultsKey) }
     }
     /// Which section the Program tab shows.
-    var programSection: ProgramSection = .manage
+    var programSection: ProgramSection = .explore
 
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         progressSection = defaults.string(forKey: Self.progressSectionDefaultsKey)
-            .flatMap(ProgressSection.init(rawValue:)) ?? .overview
+            .flatMap(ProgressSection.init(rawValue:)) ?? .history
     }
 
     func select(_ tab: AppTab) {

@@ -35,21 +35,21 @@ struct ProgramProgressTests {
 @Suite("TabSelection Program section")
 @MainActor
 struct ProgramTabSelectionTests {
-    @Test("opens on Manage, and Explore can be selected from elsewhere")
+    @Test("opens on Explore, and Manage can be selected from elsewhere")
     func programSection() throws {
         // Its own defaults: TabSelection persists the Progress section.
         let suite = "ProgramTabSelectionTests.programSection"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         let selection = TabSelection(defaults: defaults)
-        #expect(selection.programSection == .manage)
-        selection.selectProgram(.explore)
-        #expect(selection.current == .programs)
         #expect(selection.programSection == .explore)
+        selection.selectProgram(.manage)
+        #expect(selection.current == .programs)
+        #expect(selection.programSection == .manage)
     }
 
-    @Test("sections are Manage then Explore")
+    @Test("sections are Explore then Manage")
     func order() {
-        #expect(ProgramSection.allCases.map(\.title) == ["Manage", "Explore"])
+        #expect(ProgramSection.allCases.map(\.title) == ["Explore", "Manage"])
     }
 }
