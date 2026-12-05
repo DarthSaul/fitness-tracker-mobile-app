@@ -70,6 +70,17 @@ final class CoreWorkoutTimer: Identifiable {
         self.init(phases: built, totalSets: max(0, sets))
     }
 
+    /// Builds the schedule for a curated interval workout (Core Strength): one
+    /// work interval per exercise entry, in order, each followed by its rest.
+    /// Nil for a workout that isn't an interval workout or has no intervals.
+    convenience init?(intervalWorkout workout: StandaloneWorkoutDetailDTO) {
+        guard let work = workout.intervalTimeSeconds,
+              let rest = workout.intervalRestSeconds else { return nil }
+        let names = workout.intervalExerciseNames
+        guard !names.isEmpty, work > 0 else { return nil }
+        self.init(sets: names.count, workSeconds: work, restSeconds: rest, exercises: names)
+    }
+
     // MARK: - Pure derivations (also exercised by tests)
 
     /// Index of the phase active at `seconds` elapsed, or nil once finished.

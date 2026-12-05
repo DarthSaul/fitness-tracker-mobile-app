@@ -103,3 +103,59 @@ struct CoreWorkoutTimerTests {
         #expect(timer.overallProgress == 1)
     }
 }
+
+// MARK: - Curated interval workouts (Core Strength)
+
+@Suite("CoreWorkoutTimer from an interval workout")
+@MainActor
+struct CoreWorkoutTimerIntervalWorkoutTests {
+    /// A standalone workout in the GET /api/standalone-workout-sessions/:id
+    /// `workout` shape: one group, each entry one interval, sets ignored.
+    private func decodeWorkout(time: String, rest: String, entries: [(order: Int, name: String)]) throws -> StandaloneWorkoutDetailDTO {
+        let exercises = entries.map { entry in
+            """
+            {"id":"swe\(entry.order)","groupId":"g1","exerciseId":"ex-\(entry.name)","order":\(entry.order),
+             "exercise":{"id":"ex-\(entry.name)","name":"\(entry.name)","description":null},
+             "sets":[{"id":"s\(entry.order)","standaloneWorkoutExerciseId":"swe\(entry.order)","setNumber":1,
+                      "reps":null,"weight":null,"rpe":null,"notes":null,"effortTarget":null}]}
+            """
+        }.joined(separator: ",")
+        let json = """
+        {"id":"sw1","category":"Core","order":3,"name":"6-Min Core: Classic","description":null,
+         "createdAt":"2026-12-03T10:00:00.000Z","origin":"CURATED",
+         "intervalTimeSeconds":\(time),"intervalRestSeconds":\(rest),
+         "groups":[{"id":"g1","standaloneWorkoutId":"sw1","order":1,"type":"STANDARD","label":null,
+                    "restSeconds":null,"exercises":[\(exercises)]}]}
+        """
+        return try JSONCoding.decoder.decode(StandaloneWorkoutDetailDTO.self, from: Data(json.utf8))
+    }
+
+    @Test("one interval per entry, in entry order, repeats kept")
+    func buildsFromEntries() throws {
+        // Out of order on the wire, with a repeat ("x2"-style).
+        let workout = try decodeWorkout(time: "45", rest: "15", entries: [
+            (2, "Dead Bug"), (1, "Plank"), (3, "Plank")
+        ])
+
+        let timer = try #require(CoreWorkoutTimer(intervalWorkout: workout))
+
+        #expect(timer.totalSets == 3)
+        #expect(timer.totalDuration == 3 * (45 + 15))
+        #expect(timer.phases.filter { $0.kind == .work }.map(\.label) == ["Plank", "Dead Bug", "Plank"])
+    }
+
+    @Test("zero rest makes work-only phases")
+    func zeroRest() throws {
+        let workout = try decodeWorkout(time: "30", rest: "0", entries: [(1, "Plank"), (2, "Dead Bug")])
+        let timer = try #require(CoreWorkoutTimer(intervalWorkout: workout))
+        #expect(timer.phases.allSatisfy { $0.kind == .work })
+        #expect(timer.totalDuration == 60)
+    }
+
+    @Test("a workout without interval timing builds no timer")
+    func notAnIntervalWorkout() throws {
+        let workout = try decodeWorkout(time: "null", rest: "null", entries: [(1, "Plank")])
+        #expect(workout.isIntervalWorkout == false)
+        #expect(CoreWorkoutTimer(intervalWorkout: workout) == nil)
+    }
+}

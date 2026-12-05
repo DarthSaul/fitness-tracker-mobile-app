@@ -67,6 +67,11 @@ nonisolated struct StandaloneWorkoutDetailDTO: Codable, Sendable, Equatable, Ide
     /// True while a freestyle workout is being built (and after it's finished
     /// with `keep: false`). Absent on curated and older payloads.
     var isDraft: Bool? = nil
+    /// Set (both) only on an interval workout, a timed circuit such as Core
+    /// Strength. Its one group lists each work interval as an exercise entry,
+    /// in order; the entries' sets are ignored (docs/API_CONTRACT_CORE_STRENGTH.md).
+    var intervalTimeSeconds: Int? = nil
+    var intervalRestSeconds: Int? = nil
 }
 
 /// Who authored a standalone workout: `CURATED` is the shared catalog, `USER`
@@ -146,4 +151,13 @@ extension StandaloneWorkoutDetailDTO {
     var isCustom: Bool { origin == .user }
     /// A freestyle draft: built through the freestyle routes, not PUT.
     var isFreestyleDraft: Bool { isDraft == true }
+    var isIntervalWorkout: Bool { intervalTimeSeconds != nil && intervalRestSeconds != nil }
+
+    /// An interval workout's work intervals, in order: every exercise entry
+    /// across its groups. An exercise may repeat ("x2" circuits).
+    var intervalExerciseNames: [String] {
+        groups.sorted { $0.order < $1.order }
+            .flatMap { $0.exercises.sorted { $0.order < $1.order } }
+            .map(\.exercise.name)
+    }
 }

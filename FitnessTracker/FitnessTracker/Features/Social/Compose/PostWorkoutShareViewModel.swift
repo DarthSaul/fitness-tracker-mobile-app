@@ -14,6 +14,14 @@ nonisolated struct WorkoutCompletionSummary: Equatable, Sendable {
     var position: String?
     let sets: Int
     let volumeLbs: Double
+    /// Set for a timed circuit: the share prompt shows intervals and time
+    /// instead of sets and lbs (none are logged).
+    var interval: IntervalStats? = nil
+
+    nonisolated struct IntervalStats: Equatable, Sendable {
+        let count: Int
+        let seconds: Int
+    }
 
     /// "Arm Farm 2 · Week 2 · Day 4".
     var subtitle: String {

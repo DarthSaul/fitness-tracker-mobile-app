@@ -23,6 +23,8 @@ struct CoreTimerView: View {
     /// Called to dismiss. `finished` is true when the circuit ran to completion
     /// (Done), false when the user ended early. The presenter uses it to decide
     /// whether to mark the saved circuit complete.
+    /// The "End early" confirmation's message: what ending means here.
+    var endEarlyMessage = "The circuit won't be marked complete."
     let onClose: (_ finished: Bool) -> Void
 
     @State private var showEndConfirm = false
@@ -67,7 +69,7 @@ struct CoreTimerView: View {
         .confirmationAlert(
             "End circuit early?",
             isPresented: $showEndConfirm,
-            message: "The circuit won't be marked complete.",
+            message: endEarlyMessage,
             confirmLabel: "End",
             confirmRole: .destructive
         ) {

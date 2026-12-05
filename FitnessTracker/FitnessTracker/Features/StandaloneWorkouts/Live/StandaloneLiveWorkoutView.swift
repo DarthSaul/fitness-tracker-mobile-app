@@ -6,6 +6,10 @@ import SwiftUI
 /// title + progress, exercise-group sections, ad-hoc section, actions,
 /// Complete CTA, bottom close/rest-timer bar — and reuses the same sheets
 /// (SetLogSheet, ExerciseSearchSheet, trend/notes, rest timer).
+///
+/// An interval workout (Core Strength) runs in the interval timer
+/// (`CoreTimerView`) instead: there are no sets to log. Done completes the
+/// session; End early discards it.
 struct StandaloneLiveWorkoutView: View {
     @State private var viewModel: StandaloneLiveWorkoutViewModel
     /// Single source of truth for which sheet (if any) is presented — same
@@ -25,6 +29,10 @@ struct StandaloneLiveWorkoutView: View {
     /// Set once the workout is completed: the cover then shows the
     /// post-workout share prompt instead of closing.
     @State private var completionSummary: WorkoutCompletionSummary?
+    /// The running timer, once the session turns out to be an interval workout.
+    @State private var intervalTimer: CoreWorkoutTimer?
+    /// Completing or discarding the interval session failed: which one, and why.
+    @State private var intervalFailure: (finishing: Bool, message: String)?
     @Environment(\.dismiss) private var dismiss
     @Environment(SocialContext.self) private var socialContext
     @Environment(APIClient.self) private var apiClient
@@ -49,8 +57,62 @@ struct StandaloneLiveWorkoutView: View {
                 ),
                 onDone: { dismiss() }
             )
+        } else if let intervalTimer {
+            intervalRun(intervalTimer)
         } else {
             workout
+        }
+    }
+
+    // MARK: - Interval workout
+
+    private func intervalRun(_ timer: CoreWorkoutTimer) -> some View {
+        CoreTimerView(
+            timer: timer,
+            endEarlyMessage: "This session will be discarded."
+        ) { finished in
+            finished ? completeInterval(timer) : discardInterval()
+        }
+        // Errors get a raw alert (project convention). Close leaves the
+        // session in progress, so it can be resumed or finished later.
+        .alert(
+            intervalFailure?.finishing == false ? "Couldn't end the session" : "Couldn't finish",
+            isPresented: Binding(get: { intervalFailure != nil }, set: { if !$0 { intervalFailure = nil } }),
+            presenting: intervalFailure
+        ) { failure in
+            Button("Try Again") { failure.finishing ? completeInterval(timer) : discardInterval() }
+            Button("Close", role: .cancel) { dismiss() }
+        } message: { failure in
+            Text(failure.message)
+        }
+    }
+
+    /// End early: nothing was logged, so the session is discarded.
+    private func discardInterval() {
+        Task {
+            if await viewModel.abandonWorkout() {
+                dismiss()
+            } else {
+                intervalFailure = (false, viewModel.actionError ?? "Something went wrong.")
+            }
+        }
+    }
+
+    /// Completes the session, then shows the share prompt with the circuit's
+    /// intervals and time.
+    private func completeInterval(_ timer: CoreWorkoutTimer) {
+        var summary = viewModel.completionSummary
+        summary?.interval = .init(count: timer.totalSets, seconds: timer.totalDuration)
+        Task {
+            guard await viewModel.completeWorkout() else {
+                intervalFailure = (true, viewModel.actionError ?? "Something went wrong.")
+                return
+            }
+            if let summary {
+                withAnimation { completionSummary = summary }
+            } else {
+                dismiss()
+            }
         }
     }
 
@@ -60,7 +122,16 @@ struct StandaloneLiveWorkoutView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbarContent }
                 .safeAreaInset(edge: .bottom) { bottomBar }
-                .task { await viewModel.load() }
+                .task {
+                    await viewModel.load()
+                    // Switch to the timer in the same main-actor turn, so the
+                    // set-logging list never flashes for an interval workout.
+                    if intervalTimer == nil,
+                       let workout = viewModel.workout,
+                       let timer = CoreWorkoutTimer(intervalWorkout: workout) {
+                        intervalTimer = timer
+                    }
+                }
                 .sheet(item: $presentedSheet, content: sheetContent(for:))
                 .confirmationAlert(
                     "Complete this workout?",
