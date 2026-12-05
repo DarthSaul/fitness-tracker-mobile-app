@@ -273,6 +273,7 @@ struct ExerciseCard: View {
         // the grid header.
         .padding(.top, isPaged ? 4 : 0)
         .environment(\.setGridStyle, isPaged ? .paged : .list)
+        .environment(\.setGridLoadType, exercise.exercise.loadType)
     }
 
     private var gridHeader: some View {
@@ -281,7 +282,8 @@ struct ExerciseCard: View {
             weight: AnyView(Text("lb").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
             reps: AnyView(Text("Reps").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
             effort: AnyView(Text("Effort").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
-            trailing: AnyView(Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.secondary))
+            trailing: AnyView(Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)),
+            isHeader: true
         )
         .textCase(.uppercase)
         .padding(.bottom, 4)
@@ -379,8 +381,11 @@ private struct SetGridRow: View {
     let reps: AnyView
     let effort: AnyView
     let trailing: AnyView
+    /// The column header: its weight cell is blanked for reps-only exercises.
+    var isHeader = false
 
     @Environment(\.setGridStyle) private var style
+    @Environment(\.setGridLoadType) private var loadType
 
     var body: some View {
         HStack(spacing: 0) {
@@ -394,7 +399,8 @@ private struct SetGridRow: View {
             }
             // Reps before weight, matching the Log Set sheet's field order.
             reps.frame(maxWidth: .infinity)
-            weight.frame(maxWidth: .infinity)
+            SetGridLoadCell(loadType: loadType, isHeader: isHeader, weight: weight)
+                .frame(maxWidth: .infinity)
             effort.frame(maxWidth: .infinity)
             if style.edgeAligned {
                 trailing.frame(width: 40)
@@ -421,6 +427,29 @@ struct SetGridStyle {
 
 extension EnvironmentValues {
     @Entry var setGridStyle: SetGridStyle = .list
+    /// The exercise's load type. For a reps-only one (`!logsWeight`) the set
+    /// grids fill the "lb" column with "bw". Shared with `StandaloneExerciseCard`.
+    @Entry var setGridLoadType: LoadType = .external
+}
+
+/// The "lb" column of a set grid row: the weight as given, or "bw" for a
+/// reps-only exercise (display only; nothing is logged). The header row
+/// keeps its "lb" label either way.
+struct SetGridLoadCell: View {
+    let loadType: LoadType
+    let isHeader: Bool
+    let weight: AnyView
+
+    var body: some View {
+        if loadType.logsWeight || isHeader {
+            weight
+        } else {
+            Text("bw")
+                .font(.subheadline)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel(loadType.label)
+        }
+    }
 }
 
 private struct SetRow: View {

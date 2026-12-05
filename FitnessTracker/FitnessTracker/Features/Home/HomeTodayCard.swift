@@ -327,8 +327,14 @@ struct PrimaryWorkoutButtonLabel: View {
     var foreground: Color = .black
     /// Optional SF Symbol shown before the title.
     var systemImage: String? = nil
+    /// Capsule instead of the 14pt rounded rectangle, for buttons floating
+    /// over a list (`FloatingWorkoutButton`).
+    var isPill: Bool = false
 
     var body: some View {
+        let shape = isPill
+            ? AnyShape(Capsule())
+            : AnyShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         HStack(spacing: 8) {
             if let systemImage { Image(systemName: systemImage) }
             Text(title)
@@ -337,7 +343,7 @@ struct PrimaryWorkoutButtonLabel: View {
         .foregroundStyle(foreground)
         .frame(maxWidth: .infinity)
         .frame(height: 46)
-        .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(background, in: shape)
+        .contentShape(shape)
     }
 }

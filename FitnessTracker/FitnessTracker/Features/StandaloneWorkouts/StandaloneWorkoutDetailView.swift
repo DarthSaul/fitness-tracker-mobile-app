@@ -151,39 +151,19 @@ struct StandaloneWorkoutDetailView: View {
 
     private var isResume: Bool { viewModel.activeSessionForThisWorkout != nil }
 
+    /// Same floating green + black pill as My workouts' "Start a workout",
+    /// for both custom and on-demand workouts.
     private var startButton: some View {
-        Button {
+        FloatingWorkoutButton(
+            title: viewModel.isStarting ? "Starting…" : (isResume ? "Resume Workout" : "Start Workout"),
+            systemImage: isResume ? "arrow.forward.circle.fill" : "play.circle.fill",
+            isBusy: viewModel.isStarting
+        ) {
             Task {
                 if let sessionId = await viewModel.startOrResume() {
                     liveWorkout.presentStandalone(sessionId: sessionId)
                 }
             }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: isResume ? "arrow.forward.circle.fill" : "play.circle.fill")
-                Text(viewModel.isStarting ? "Starting…" : (isResume ? "Resume Workout" : "Start Workout"))
-            }
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .tint(isResume ? .green : .accentColor)
-        .disabled(viewModel.isStarting)
-        .padding(.horizontal)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .background {
-            LinearGradient(
-                colors: [
-                    Color(uiColor: .systemBackground),
-                    Color(uiColor: .systemBackground).opacity(0.75)
-                ],
-                startPoint: .bottom,
-                endPoint: .top
-            )
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 

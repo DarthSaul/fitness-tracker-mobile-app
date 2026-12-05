@@ -1,15 +1,20 @@
 import Charts
 import SwiftUI
 
-/// The selected exercise's detail (design-spec Exercise detail): the e1RM
-/// card with its chart and range picker, the best set, and recent sessions.
+/// The selected exercise's detail (design-spec Exercise detail): the trend
+/// card (e1RM, or most reps for a reps-only exercise) with its chart and
+/// range picker, the best set, and recent sessions.
 /// ("Friends' best" is left out: ADR 001 keeps other users' lifts private.)
 struct ExerciseTrendDetail: View {
     let history: AnalyticsExerciseHistoryDTO
     @State private var range: TrendRange = .threeMonths
 
     private var trend: ExerciseTrend {
-        ExerciseTrend(history: history.history, range: range)
+        ExerciseTrend(
+            history: history.history,
+            metric: ExerciseTrend.Metric(loadType: history.exercise.loadType),
+            range: range
+        )
     }
 
     var body: some View {
@@ -23,19 +28,21 @@ struct ExerciseTrendDetail: View {
                     .padding(.vertical, 24)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             } else {
-                E1rmCard(trend: trend, range: $range)
+                TrendCard(trend: trend, range: $range)
                 if let best = trend.bestSet {
                     BestSetCard(best: best)
                 }
-                RecentSessionsGroup(sessions: trend.recentSessions)
+                RecentSessionsGroup(sessions: trend.recentSessions, metric: trend.metric)
             }
         }
     }
 }
 
-// MARK: - e1RM card
+// MARK: - Trend card
 
-private struct E1rmCard: View {
+/// The headline number and chart: best e1RM per session, or most reps in a
+/// set per session for a reps-only exercise.
+private struct TrendCard: View {
     let trend: ExerciseTrend
     @Binding var range: TrendRange
     /// The date under the user's finger, for tap-to-inspect.
@@ -46,17 +53,25 @@ private struct E1rmCard: View {
         return trend.points.min { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }
     }
 
+    private var title: String {
+        trend.metric == .e1rm ? "Estimated 1RM" : "Most reps"
+    }
+
+    private func unit(_ value: Double) -> String {
+        trend.metric == .e1rm ? "lbs" : (value == 1 ? "rep" : "reps")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(selectedPoint.map { $0.date.formatted(.dateTime.month(.abbreviated).day().year()) } ?? "Estimated 1RM")
+            Text(selectedPoint.map { $0.date.formatted(.dateTime.month(.abbreviated).day().year()) } ?? title)
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if let shown = selectedPoint ?? trend.current {
-                    Text(ExerciseTrend.formatWeight(shown.e1rm.rounded()))
+                    Text(ExerciseTrend.formatWeight(shown.value.rounded()))
                         .font(.system(size: 34, weight: .bold))
                         .monospacedDigit()
-                    Text("lbs")
+                    Text(unit(shown.value.rounded()))
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
                 }
@@ -95,19 +110,19 @@ private struct E1rmCard: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 150)
         } else {
-            let gridlines = ExerciseTrend.gridlines(for: points.map(\.e1rm))
+            let gridlines = ExerciseTrend.gridlines(for: points.map(\.value))
             let floor = gridlines.first ?? 0
             Chart {
                 ForEach(points) { point in
                     AreaMark(
                         x: .value("Date", point.date),
                         yStart: .value("Floor", floor),
-                        yEnd: .value("e1RM", point.e1rm)
+                        yEnd: .value("Value", point.value)
                     )
                     .foregroundStyle(Color.green.opacity(0.12))
                     .interpolationMethod(.linear)
 
-                    LineMark(x: .value("Date", point.date), y: .value("e1RM", point.e1rm))
+                    LineMark(x: .value("Date", point.date), y: .value("Value", point.value))
                         .foregroundStyle(Color.green)
                         .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                         .interpolationMethod(.linear)
@@ -116,7 +131,7 @@ private struct E1rmCard: View {
                 // The latest point (or the inspected one), ringed in the
                 // card color.
                 if let marked = selectedPoint ?? points.last {
-                    PointMark(x: .value("Date", marked.date), y: .value("e1RM", marked.e1rm))
+                    PointMark(x: .value("Date", marked.date), y: .value("Value", marked.value))
                         .symbol {
                             Circle()
                                 .fill(Color.green)
@@ -156,14 +171,17 @@ private struct E1rmCard: View {
             .chartXSelection(value: $selectedDate)
             .frame(height: 150)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Estimated one-rep max over \(range.rawValue)")
+            .accessibilityLabel(trend.metric == .e1rm
+                ? "Estimated one-rep max over \(range.rawValue)"
+                : "Most reps in a set over \(range.rawValue)")
             .accessibilityValue(accessibilityValue(points))
         }
     }
 
     private func accessibilityValue(_ points: [ExerciseTrend.Point]) -> String {
         guard let first = points.first, let last = points.last else { return "" }
-        return "From \(Int(first.e1rm.rounded())) to \(Int(last.e1rm.rounded())) pounds"
+        let unit = trend.metric == .e1rm ? "pounds" : "reps"
+        return "From \(Int(first.value.rounded())) to \(Int(last.value.rounded())) \(unit)"
     }
 }
 
@@ -227,6 +245,7 @@ private struct BestSetCard: View {
 
 private struct RecentSessionsGroup: View {
     let sessions: [ExerciseTrend.RecentSession]
+    let metric: ExerciseTrend.Metric
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -244,8 +263,8 @@ private struct RecentSessionsGroup: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        if let e1rm = session.e1rm {
-                            Text("e1RM \(Int(e1rm.rounded()))")
+                        if let value = session.value {
+                            Text(metric == .e1rm ? "e1RM \(Int(value.rounded()))" : "\(Int(value)) reps")
                                 .font(.system(size: 15).monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -258,10 +277,11 @@ private struct RecentSessionsGroup: View {
         }
     }
 
-    /// "3 sets · top 405 × 3".
+    /// "3 sets · top 405 × 3". Reps-only exercises show just the set count:
+    /// the trailing value already says the top set's reps.
     private func subtitle(_ session: ExerciseTrend.RecentSession) -> String {
         let sets = "\(session.setCount) set\(session.setCount == 1 ? "" : "s")"
-        guard let top = session.topSet else { return sets }
+        guard metric == .e1rm, let top = session.topSet else { return sets }
         return "\(sets) · top \(ExerciseTrend.formatSet(top))"
     }
 }

@@ -15,6 +15,21 @@ nonisolated struct AnalyticsExerciseHistoryDTO: Codable, Sendable, Equatable {
     nonisolated struct ExerciseRef: Codable, Sendable, Equatable {
         let id: String
         let name: String
+        /// Picks the trend metric: e1RM when it logs weight, most reps otherwise.
+        let loadType: LoadType
+
+        init(id: String, name: String, loadType: LoadType = .external) {
+            self.id = id
+            self.name = name
+            self.loadType = loadType
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            name = try container.decode(String.self, forKey: .name)
+            loadType = try container.decodeLoadType(forKey: .loadType)
+        }
     }
 
     nonisolated struct SessionEntry: Codable, Sendable, Equatable, Identifiable {
@@ -36,6 +51,9 @@ nonisolated struct AnalyticsExerciseHistoryDTO: Codable, Sendable, Equatable {
         let sets: [SessionSet]
         let bestE1rm: Double?
         let totalVolume: Double?
+        /// Most reps in any one set; nil when no set recorded reps, or from
+        /// servers that predate the field. Charted for reps-only exercises.
+        var bestReps: Int? = nil
 
         var id: String { sessionId }
 

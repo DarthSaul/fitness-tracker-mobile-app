@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Sheet for logging or editing one set: reps and weight.
+/// Sheet for logging or editing one set: reps and weight (or a "Bodyweight" /
+/// "Band" label in place of weight for reps-only exercises).
 /// Designed to be reused across the M6 retroactive flow and the M7 live workout
 /// view — neither owns the persistence logic, that's left to the caller via
 /// `onSave` and `onDelete` closures so each flow can route to the right endpoint.
@@ -14,6 +15,17 @@ struct SetLogSheet: View {
     /// Values of the most recent set logged for this exercise, if any. When
     /// non-nil, the "Copy Previous" buttons can fill reps and weight.
     let previousSet: PreviousSetValues?
+    /// For a reps-only exercise (`!loadType.logsWeight`) the weight field is
+    /// replaced by a "Bodyweight" / "Band" label, a new set saves
+    /// `weight: nil`, and an edited set sends its stored weight back unchanged
+    /// (one logged before the exercise became reps-only keeps it).
+    let loadType: LoadType
+
+    private var logsWeight: Bool { loadType.logsWeight }
+
+    /// Drawer height: name, the inputs and the copy buttons without
+    /// scrolling (expandable to large). Shared by every presenter.
+    static let detents: Set<PresentationDetent> = [.fraction(0.4), .large]
     /// Returns `true` on successful persistence, `false` on failure. The sheet
     /// only dismisses on `true` so the user can see and recover from errors
     /// the caller already surfaces (e.g. via `viewModel.actionError`).
@@ -37,6 +49,7 @@ struct SetLogSheet: View {
         templateSet: ExerciseSetDTO,
         existing: CompletedSetDTO?,
         previousSet: PreviousSetValues? = nil,
+        loadType: LoadType,
         onSave: @escaping (_ reps: Int?, _ weight: Double?, _ rpe: Double?, _ notes: String?) async -> Bool,
         onDelete: (() async -> Bool)? = nil
     ) {
@@ -45,6 +58,7 @@ struct SetLogSheet: View {
         self.templateSet = templateSet
         self.existing = existing
         self.previousSet = previousSet
+        self.loadType = loadType
         self.onSave = onSave
         self.onDelete = onDelete
 
@@ -58,14 +72,11 @@ struct SetLogSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    // The name shares the inputs' card; the row separator
+                    // under it is the thin divider.
                     Text(exerciseName)
                         .font(.headline)
-                    Text("Set \(setNumber)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
 
-                Section {
                     // Fields laid out side-by-side, each label left-aligned above
                     // its input, so the drawer stays short.
                     HStack(alignment: .top, spacing: 12) {
@@ -90,10 +101,19 @@ struct SetLogSheet: View {
                             }
                             .boxedField()
                         }
-                        LabeledField(label: "Weight (lb)") {
-                            TextField(placeholderDouble(templateSet.weight), text: $weightText)
-                                .keyboardType(.decimalPad)
-                                .boxedField()
+                        if logsWeight {
+                            LabeledField(label: "Weight (lb)") {
+                                TextField(placeholderDouble(templateSet.weight), text: $weightText)
+                                    .keyboardType(.decimalPad)
+                                    .boxedField()
+                            }
+                        } else {
+                            // No input: a quiet note of what the load is, at
+                            // the field's height so the columns stay level.
+                            LabeledField(label: "Weight") {
+                                RepsOnlyLoadLabel(loadType: loadType)
+                                    .padding(.vertical, 10)
+                            }
                         }
                     }
 
@@ -105,10 +125,17 @@ struct SetLogSheet: View {
                             if let reps = previousSet?.reps { repsText = String(reps) }
                         }
                         .accessibilityLabel("Copy previous reps")
-                        CopyPreviousButton(isEnabled: canCopyPreviousWeight) {
-                            if let weight = previousSet?.weight { weightText = Self.formatDouble(weight) }
+                        if logsWeight {
+                            CopyPreviousButton(isEnabled: canCopyPreviousWeight) {
+                                if let weight = previousSet?.weight { weightText = Self.formatDouble(weight) }
+                            }
+                            .accessibilityLabel("Copy previous weight")
+                        } else {
+                            // Nothing to copy for a reps-only exercise: shown
+                            // disabled so the two columns stay matched.
+                            CopyPreviousButton(isEnabled: false) {}
+                                .accessibilityHidden(true)
                         }
-                        .accessibilityLabel("Copy previous weight")
                     }
                     .padding(.top, 4)
                 }
@@ -140,7 +167,7 @@ struct SetLogSheet: View {
             // Pull the header card up closer to the inline "Log set" title by
             // trimming the Form's default top inset.
             .contentMargins(.top, 8, for: .scrollContent)
-            .navigationTitle(existing == nil ? "Log Set" : "Edit Set")
+            .navigationTitle("Set \(setNumber)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -168,10 +195,20 @@ struct SetLogSheet: View {
             // at the exercise level (Notes chip) and workout level (Workout
             // Notes card). RPE was dropped from this form too. Pass nil for both
             // so those fields are left untouched server-side.
-            let ok = await onSave(parseInt(repsText), parseDouble(weightText), nil, nil)
+            let ok = await onSave(parseInt(repsText), weightToSave, nil, nil)
             isSaving = false
             if ok { dismiss() }
         }
+    }
+
+    private var weightToSave: Double? {
+        Self.weightToSave(logsWeight: logsWeight, typed: parseDouble(weightText), stored: existing?.weight)
+    }
+
+    /// The typed weight; for a reps-only exercise, nil on a new set and the
+    /// stored weight on an edit, so a legacy weight isn't silently cleared.
+    nonisolated static func weightToSave(logsWeight: Bool, typed: Double?, stored: Double?) -> Double? {
+        logsWeight ? typed : stored
     }
 
     /// Steps the reps field up or down via the inline −/+ buttons. Bases off the
@@ -236,31 +273,56 @@ struct PreviousSetValues: Equatable {
 /// Colors are explicit rather than the prominent style's automatic states so
 /// the disabled look reads clearly in light and dark mode:
 ///   enabled  → accent background, white label
-///   disabled → grey background, subtle-grey label
+///   disabled → no fill, dashed grey outline, faint label. A grey fill
+///              blended into the card and read as plain text; the outline
+///              keeps the button's shape so it reads as unavailable.
 private struct CopyPreviousButton: View {
     let isEnabled: Bool
     let action: () -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
         Button(action: action) {
             Text("Copy Previous")
                 .font(.body.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(isEnabled ? Color.white : Color(uiColor: .systemGray))
+                .foregroundStyle(isEnabled ? Color.white : Color(uiColor: .tertiaryLabel))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 12)
-                .background(
-                    isEnabled ? Color.accentColor : Color(uiColor: .systemGray5),
-                    in: RoundedRectangle(cornerRadius: 8)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .background(isEnabled ? Color.accentColor : Color.clear, in: shape)
+                .overlay {
+                    if !isEnabled {
+                        shape.strokeBorder(
+                            Color(uiColor: .systemGray3),
+                            style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+                        )
+                    }
+                }
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         // Non-tappable when there's nothing to copy, without the opacity
         // dimming `.disabled` would apply over these colors.
         .allowsHitTesting(isEnabled)
+    }
+}
+
+// MARK: - Reps-only load label
+
+/// Subtle thin "Bodyweight" / "Band" shown in place of the weight input for
+/// exercises that log reps only. Tertiary, so it sits a step fainter than the
+/// secondary "Weight" caption above it.
+private struct RepsOnlyLoadLabel: View {
+    let loadType: LoadType
+
+    var body: some View {
+        Text(loadType.label)
+            .font(.body.weight(.light))
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
     }
 }
 

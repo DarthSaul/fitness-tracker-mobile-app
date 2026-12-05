@@ -123,6 +123,7 @@ struct ProgramDayEditView: View {
             setNumber: target.templateSet.setNumber,
             templateSet: target.templateSet,
             existing: existing,
+            loadType: target.loadType,
             onSave: onSave,
             onDelete: onDelete
         )
@@ -174,7 +175,11 @@ struct ProgramDayEditView: View {
                         exercise: exercise,
                         completedByExerciseSetId: viewModel.completedByExerciseSetId,
                         onTapSet: { set in
-                            setBeingEdited = SetEditTarget(exerciseName: exercise.exercise.name, templateSet: set)
+                            setBeingEdited = SetEditTarget(
+                                exerciseName: exercise.exercise.name,
+                                templateSet: set,
+                                loadType: exercise.exercise.loadType
+                            )
                         }
                     )
                 }
@@ -253,6 +258,7 @@ struct ProgramDayEditView: View {
         // accessor parser would interpret `var id: String { set.id }` as a
         // setter declaration, not a member access.
         let templateSet: ExerciseSetDTO
+        let loadType: LoadType
         var id: String { templateSet.id }
     }
 }
