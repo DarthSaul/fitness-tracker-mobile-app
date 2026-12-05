@@ -43,12 +43,11 @@ struct CoreTimerView: View {
                 Spacer(minLength: 0)
                 if timer.isFinished {
                     finishedContent
-                    Spacer(minLength: 0)
                 } else {
                     ring
                     upNext
-                    startHint
                 }
+                Spacer(minLength: 0)
                 controls
             }
             .padding()
@@ -206,24 +205,6 @@ struct CoreTimerView: View {
         return next.kind == .rest ? "Rest" : next.label
     }
 
-    // MARK: - Start hint
-
-    /// "Start below when you're ready!", centered between the Up next card and
-    /// the play button. It fills the flexible gap (in place of a Spacer), and
-    /// the stack's spacing is equal on both sides, so its center is the gap's
-    /// midpoint. Nudged up half the transport row's 5pt offset so it's
-    /// equidistant from where the button is drawn. Kept in the layout once
-    /// faded, so nothing moves.
-    private var startHint: some View {
-        Text("Start below when you're ready!")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .offset(y: -2.5)
-            .opacity(hasStarted ? 0 : 1)
-            .accessibilityHidden(hasStarted)
-    }
-
     // MARK: - Finished
 
     private var finishedContent: some View {
@@ -257,6 +238,14 @@ struct CoreTimerView: View {
             .tint(.green)
         } else {
             VStack(spacing: 20) {
+                // Kept in the layout once faded, so nothing below shifts.
+                Text("Start below when you're ready!")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 14)
+                    .opacity(hasStarted ? 0 : 1)
+                    .accessibilityHidden(hasStarted)
+
                 HStack(spacing: 40) {
                     transportButton("backward.end.fill", label: "Previous") { timer.skipBack() }
 
