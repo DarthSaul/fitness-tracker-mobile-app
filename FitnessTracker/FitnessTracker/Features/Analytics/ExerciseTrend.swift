@@ -179,9 +179,13 @@ nonisolated struct ExerciseTrend: Sendable {
         return "±0"
     }
 
-    /// "405 × 3", or "15 reps" for a set logged without weight.
-    static func formatSet(_ set: TopSet) -> String {
-        guard let weight = set.weight else { return "\(set.reps) rep\(set.reps == 1 ? "" : "s")" }
+    /// "405 × 3" for the e1RM metric; "15 reps" for the reps metric, even
+    /// when the set has a weight logged before the exercise became reps-only
+    /// (or, under e1RM, a set with no weight).
+    static func formatSet(_ set: TopSet, metric: Metric) -> String {
+        guard metric == .e1rm, let weight = set.weight else {
+            return "\(set.reps) rep\(set.reps == 1 ? "" : "s")"
+        }
         return "\(formatWeight(weight)) × \(set.reps)"
     }
 

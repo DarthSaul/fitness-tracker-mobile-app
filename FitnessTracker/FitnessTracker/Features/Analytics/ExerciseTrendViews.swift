@@ -30,7 +30,7 @@ struct ExerciseTrendDetail: View {
             } else {
                 TrendCard(trend: trend, range: $range)
                 if let best = trend.bestSet {
-                    BestSetCard(best: best)
+                    BestSetCard(best: best, metric: trend.metric)
                 }
                 RecentSessionsGroup(sessions: trend.recentSessions, metric: trend.metric)
             }
@@ -221,13 +221,14 @@ private struct RangePicker: View {
 
 private struct BestSetCard: View {
     let best: ExerciseTrend.TopSet
+    let metric: ExerciseTrend.Metric
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Best set")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
-            Text(ExerciseTrend.formatSet(best))
+            Text(ExerciseTrend.formatSet(best, metric: metric))
                 .font(.system(size: 20, weight: .bold))
                 .monospacedDigit()
             Text(best.date, format: .dateTime.month(.abbreviated).day().year())
@@ -282,6 +283,6 @@ private struct RecentSessionsGroup: View {
     private func subtitle(_ session: ExerciseTrend.RecentSession) -> String {
         let sets = "\(session.setCount) set\(session.setCount == 1 ? "" : "s")"
         guard metric == .e1rm, let top = session.topSet else { return sets }
-        return "\(sets) · top \(ExerciseTrend.formatSet(top))"
+        return "\(sets) · top \(ExerciseTrend.formatSet(top, metric: metric))"
     }
 }

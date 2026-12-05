@@ -60,7 +60,7 @@ struct ExerciseTrendTests {
         let best = ExerciseTrend(history: history, range: .oneMonth, now: now).bestSet
         #expect(best?.weight == 385)
         #expect(best?.reps == 5)
-        #expect(best.map(ExerciseTrend.formatSet) == "385 × 5")
+        #expect(best.map { ExerciseTrend.formatSet($0, metric: .e1rm) } == "385 × 5")
     }
 
     @Test("recent sessions are newest first with their top set")
@@ -109,8 +109,16 @@ struct ExerciseTrendTests {
         #expect(trend.change == 5)
         #expect(trend.bestSet?.reps == 15)
         #expect(trend.bestSet?.weight == nil)
-        #expect(trend.bestSet.map(ExerciseTrend.formatSet) == "15 reps")
+        #expect(trend.bestSet.map { ExerciseTrend.formatSet($0, metric: .reps) } == "15 reps")
         #expect(trend.recentSessions.map(\.value) == [15, nil, 10])
+    }
+
+    @Test("the reps metric shows only reps, even for a set with a legacy weight")
+    func repsFormatIgnoresStoredWeight() {
+        let legacy = ExerciseTrend.TopSet(weight: 25, reps: 12, e1rm: 35, date: now)
+        #expect(ExerciseTrend.formatSet(legacy, metric: .reps) == "12 reps")
+        #expect(ExerciseTrend.formatSet(legacy, metric: .e1rm) == "25 × 12")
+        #expect(legacy.weight == 25)
     }
 
     @Test("the e1RM metric ignores bestReps")
