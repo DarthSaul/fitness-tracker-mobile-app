@@ -25,6 +25,9 @@ struct CoreTimerView: View {
     /// whether to mark the saved circuit complete.
     /// The "End early" confirmation's message: what ending means here.
     var endEarlyMessage = "The circuit won't be marked complete."
+    /// Optional non-destructive close (top-leading ×): leaves without ending
+    /// or completing anything. Nil hides it.
+    var onLeave: (() -> Void)? = nil
     let onClose: (_ finished: Bool) -> Void
 
     @State private var showEndConfirm = false
@@ -39,6 +42,22 @@ struct CoreTimerView: View {
                 .animation(.easeInOut(duration: 0.4), value: timer.currentPhaseIndex)
 
             VStack(spacing: 28) {
+                if let onLeave, !timer.isFinished {
+                    HStack {
+                        Button {
+                            timer.pause()
+                            onLeave()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 36, height: 36)
+                                .background(Circle().fill(.regularMaterial))
+                        }
+                        .accessibilityLabel("Close")
+                        Spacer()
+                    }
+                }
                 header
                 Spacer(minLength: 0)
                 if timer.isFinished {

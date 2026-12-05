@@ -135,6 +135,29 @@ struct StandaloneWorkoutListViewModelTests {
         #expect(vm.groupedByCategory.first?.workouts.map(\.id) == ["c1", "c2"])
     }
 
+    @Test("a refresh keeps a renamed collection's filter, and drops a removed one")
+    func filterSurvivesRename() async {
+        let renamed = StandaloneCollectionRefDTO(slug: Self.core.slug, name: "Core Circuits")
+        let client = MockAPIClient()
+        client.stub(.getCatalog(collection: nil), response: [
+            makeSummary(id: "c1", category: "Core", order: 1, collection: renamed),
+            makeSummary(id: "m1", category: "Mobility", order: 1, collection: nil)
+        ])
+        client.stub(.getActiveStandaloneSessions, response: StandaloneSessionListResponseDTO(sessions: []))
+        let vm = makeViewModel(client: client)
+        vm.selectedCollection = Self.core
+
+        await vm.load()
+
+        #expect(vm.selectedCollection == renamed)
+        #expect(vm.visibleWorkouts.map(\.id) == ["c1"])
+
+        vm.selectedCollection = Self.strength
+        await vm.load()
+
+        #expect(vm.selectedCollection == nil)
+    }
+
     @Test("a category split across collections is still one section")
     func categoryAcrossCollections() async {
         let client = MockAPIClient()

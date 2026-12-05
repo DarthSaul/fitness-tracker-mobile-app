@@ -69,7 +69,9 @@ struct StandaloneLiveWorkoutView: View {
     private func intervalRun(_ timer: CoreWorkoutTimer) -> some View {
         CoreTimerView(
             timer: timer,
-            endEarlyMessage: "This session will be discarded."
+            endEarlyMessage: "This session will be discarded.",
+            // Leaves the session in progress (the timer pauses on disappear).
+            onLeave: { dismiss() }
         ) { finished in
             finished ? completeInterval(timer) : discardInterval()
         }
@@ -101,6 +103,8 @@ struct StandaloneLiveWorkoutView: View {
     /// Completes the session, then shows the share prompt with the circuit's
     /// intervals and time.
     private func completeInterval(_ timer: CoreWorkoutTimer) {
+        // A repeat Done tap while the first is in flight isn't a failure.
+        guard !viewModel.isCompleting else { return }
         var summary = viewModel.completionSummary
         summary?.interval = .init(count: timer.totalSets, seconds: timer.totalDuration)
         Task {

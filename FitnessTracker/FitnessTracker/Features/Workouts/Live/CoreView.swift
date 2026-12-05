@@ -316,10 +316,12 @@ struct CoreView: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .tint(.green)
-        .disabled(!isCoreConfigured)
+        // A circuit copy in flight would swap the plan under the running timer.
+        .disabled(!isCoreConfigured || viewModel.isSavingCore)
     }
 
     private func startCoreWorkout() {
+        guard !viewModel.isSavingCore else { return }
         let timer = CoreWorkoutTimer(
             sets: viewModel.coreSelectedExercises.count,
             workSeconds: viewModel.coreTimeSeconds,

@@ -81,9 +81,10 @@ final class StandaloneWorkoutListViewModel {
             async let catalogTask = repository.fetchOnDemandCatalog()
             async let activeTask = repository.fetchActiveSessions()
             workouts = try await catalogTask
-            // Drop a filter whose collection disappeared on refresh.
-            if let selectedCollection, !collections.contains(selectedCollection) {
-                self.selectedCollection = nil
+            // Keep the filter by slug (picking up a renamed collection's new
+            // name); drop it only if the collection disappeared on refresh.
+            if let selectedCollection {
+                self.selectedCollection = collections.first { $0.slug == selectedCollection.slug }
             }
             // Active sessions only power the "In progress" badges — their
             // failure shouldn't blank the catalog.
