@@ -124,7 +124,7 @@ enum APIEndpoint {
     case removeFreestyleSet(sessionId: String, exerciseId: String, setId: String)
 
     // Exercises
-    case getExercises(search: String?)
+    case getExercises(ExerciseQuery)
     case getCoreExercises
     case getExerciseNotes(exerciseId: String)
     case getExerciseInfo(exerciseId: String)
@@ -481,9 +481,9 @@ extension APIEndpoint {
 
     var queryItems: [URLQueryItem]? {
         switch self {
-        case .getExercises(let search):
-            guard let search, !search.isEmpty else { return nil }
-            return [URLQueryItem(name: "search", value: search)]
+        case .getExercises(let query):
+            let items = query.queryItems
+            return items.isEmpty ? nil : items
 
         case .getScheduledWorkouts(let userProgramId, let from, let to):
             var items: [URLQueryItem] = []

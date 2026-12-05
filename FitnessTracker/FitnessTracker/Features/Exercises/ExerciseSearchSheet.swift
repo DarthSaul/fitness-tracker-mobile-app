@@ -14,7 +14,7 @@ struct ExerciseSearchList: View {
 
     @Environment(APIClient.self) private var apiClient
 
-    @State private var query: String = ""
+    @State private var query = ExerciseQuery()
     @State private var results: [ExerciseDTO] = []
     @State private var isLoading = false
     @State private var loadError: String?
@@ -27,39 +27,58 @@ struct ExerciseSearchList: View {
     @State private var searchRevision: Int = 0
 
     var body: some View {
-        content
-            .searchable(text: $query, prompt: "Search exercises")
-            .onChange(of: query) { _, newValue in
-                scheduleSearch(query: newValue)
+        // The filter chips are the list's first row (as My workouts' sort
+        // chips are), so they stay put while a filter change loads or fails.
+        List {
+            Section {
+                ExerciseFilterBar(query: $query)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
-            .task {
-                await runSearch(query: "")
-            }
+            // Keep the subtitle / results snug under the chips.
+            .listSectionSpacing(8)
+
+            content
+        }
+        // An inset-grouped list leaves a tall gap above its first section;
+        // pull the chips up under the search field.
+        .contentMargins(.top, 4, for: .scrollContent)
+        .searchable(text: $query.search, prompt: "Search exercises")
+        .onChange(of: query) { old, new in
+            // Debounce typing; apply filter taps immediately.
+            scheduleSearch(new, debounce: old.search != new.search)
+        }
+        .task {
+            await runSearch(query)
+        }
     }
 
     @ViewBuilder
     private var content: some View {
         if isLoading && results.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
         } else if let loadError {
             ContentUnavailableView(
                 "Couldn't load exercises",
                 systemImage: "exclamationmark.triangle",
                 description: Text(loadError)
             )
+            .listRowBackground(Color.clear)
         } else {
-            List {
-                if let subtitle, query.isEmpty {
-                    Section { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
-                }
+            if let subtitle, query.search.isEmpty, !query.hasFilters {
+                Section { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Section {
                 ForEach(results) { exercise in
                     Button {
                         onPick(exercise)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exercise.name).foregroundStyle(.primary)
-                            if let description = exercise.description, !description.isEmpty {
-                                Text(description)
+                            if let caption = Self.caption(for: exercise) {
+                                Text(caption)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -68,36 +87,57 @@ struct ExerciseSearchList: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if !isLoading && results.isEmpty && !query.isEmpty {
-                    Text("No matches for \"\(query)\".")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                if !isLoading && results.isEmpty {
+                    emptyResults
                 }
             }
         }
     }
 
-    // MARK: - Search
-
-    private func scheduleSearch(query: String) {
-        searchTask?.cancel()
-        searchTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)  // 0.3s debounce
-            if Task.isCancelled { return }
-            await runSearch(query: query)
+    @ViewBuilder
+    private var emptyResults: some View {
+        let term = query.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(term.isEmpty ? "No exercises match these filters." : "No matches for \"\(term)\".")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if query.hasFilters {
+                Button("Clear filters") { query.clearFilters() }
+                    .font(.subheadline)
+            }
         }
     }
 
-    private func runSearch(query: String) async {
+    /// Muscle focus ("Shoulders · Triceps"); falls back to the description
+    /// for rows the catalog hasn't tagged yet.
+    static func caption(for exercise: ExerciseDTO) -> String? {
+        if !exercise.muscleFocus.isEmpty {
+            return exercise.muscleFocus.map(\.label).joined(separator: " · ")
+        }
+        guard let description = exercise.description, !description.isEmpty else { return nil }
+        return description
+    }
+
+    // MARK: - Search
+
+    private func scheduleSearch(_ query: ExerciseQuery, debounce: Bool) {
+        searchTask?.cancel()
+        searchTask = Task {
+            if debounce {
+                try? await Task.sleep(nanoseconds: 300_000_000)  // 0.3s debounce
+                if Task.isCancelled { return }
+            }
+            await runSearch(query)
+        }
+    }
+
+    private func runSearch(_ query: ExerciseQuery) async {
         searchRevision += 1
         let revision = searchRevision
         isLoading = true
         loadError = nil
         do {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let exercises: [ExerciseDTO] = try await apiClient.send(
-                .getExercises(search: trimmed.isEmpty ? nil : trimmed)
-            )
+            let exercises: [ExerciseDTO] = try await apiClient.send(.getExercises(query))
             // Newer search already ran (or this one was superseded by the
             // initial empty-query .task) — drop our results on the floor.
             guard revision == searchRevision else { return }

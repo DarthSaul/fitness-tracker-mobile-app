@@ -57,6 +57,8 @@ struct MyWorkoutsView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
+            // Keep the list snug under the sort chips.
+            .listSectionSpacing(8)
 
             workoutsSection
         }
@@ -163,14 +165,7 @@ struct MyWorkoutsView: View {
                         withAnimation(.snappy(duration: 0.2)) { viewModel.sortOrder = order }
                     } label: {
                         Text(order.rawValue)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
-                                in: Capsule()
-                            )
+                            .filterChipStyle(isSelected: isSelected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])

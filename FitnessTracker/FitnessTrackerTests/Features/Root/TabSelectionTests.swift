@@ -12,20 +12,20 @@ struct TabSelectionTests {
         return defaults
     }
 
-    @Test("Progress opens on Overview the first time")
-    func defaultsToOverview() throws {
-        #expect(TabSelection(defaults: try makeDefaults()).progressSection == .overview)
-        #expect(ProgressSection.allCases.map(\.title) == ["Overview", "History"])
+    @Test("Progress opens on History the first time, listed before Overview")
+    func defaultsToHistory() throws {
+        #expect(TabSelection(defaults: try makeDefaults()).progressSection == .history)
+        #expect(ProgressSection.allCases.map(\.title) == ["History", "Overview"])
     }
 
     @Test("selecting a Progress section switches tab and is remembered between launches")
     func remembersSection() throws {
         let defaults = try makeDefaults()
         let selection = TabSelection(defaults: defaults)
-        selection.selectProgress(.history)
+        selection.selectProgress(.overview)
         #expect(selection.current == .progress)
-        #expect(selection.progressSection == .history)
+        #expect(selection.progressSection == .overview)
 
-        #expect(TabSelection(defaults: defaults).progressSection == .history)
+        #expect(TabSelection(defaults: defaults).progressSection == .overview)
     }
 }
