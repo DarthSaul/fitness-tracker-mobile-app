@@ -54,4 +54,52 @@ struct CoreWorkoutTimerTests {
         #expect(timer.phases.isEmpty)
         #expect(timer.isFinished)
     }
+
+    // Schedule for the tests below (2 sets, 45/15):
+    // 0..45 work, 45..60 rest, 60..105 work, 105..120 rest.
+
+    @Test("phase progress is fractional within a phase and 1 once finished")
+    func phaseProgress() {
+        let timer = CoreWorkoutTimer(sets: 2, workSeconds: 45, restSeconds: 15, exercises: ["A"])
+
+        #expect(timer.phaseProgress(atElapsed: 0) == 0)
+        #expect(abs(timer.phaseProgress(atElapsed: 22.5) - 0.5) < 0.0001)
+        #expect(timer.phaseProgress(atElapsed: 45) == 0)              // rest just began
+        #expect(abs(timer.phaseProgress(atElapsed: 52.5) - 0.5) < 0.0001)
+        #expect(timer.phaseProgress(atElapsed: 120) == 1)
+    }
+
+    @Test("skip forward jumps to the next phase's start, or the end")
+    func skipForward() {
+        let timer = CoreWorkoutTimer(sets: 2, workSeconds: 45, restSeconds: 15, exercises: ["A"])
+
+        #expect(timer.skipForwardTarget(fromElapsed: 0) == 45)
+        #expect(timer.skipForwardTarget(fromElapsed: 50) == 60)
+        #expect(timer.skipForwardTarget(fromElapsed: 110) == 120)     // last phase → finish
+        #expect(timer.skipForwardTarget(fromElapsed: 120) == 120)     // already finished
+    }
+
+    @Test("skip back restarts the phase, or goes to the previous one near its start")
+    func skipBack() {
+        let timer = CoreWorkoutTimer(sets: 2, workSeconds: 45, restSeconds: 15, exercises: ["A"])
+
+        #expect(timer.skipBackTarget(fromElapsed: 70) == 60)          // 10s in → restart
+        #expect(timer.skipBackTarget(fromElapsed: 61) == 45)          // 1s in → previous (rest)
+        #expect(timer.skipBackTarget(fromElapsed: 1) == 0)            // first phase can't go back further
+        #expect(timer.skipBackTarget(fromElapsed: 120) == 105)        // from finished → last phase
+    }
+
+    @Test("skipping forward through every phase finishes the circuit")
+    func skipToFinish() {
+        let timer = CoreWorkoutTimer(sets: 1, workSeconds: 30, restSeconds: 10, exercises: ["A"])
+
+        #expect(timer.nextPhase?.kind == .rest)
+        timer.skipForward()
+        #expect(timer.currentPhase?.kind == .rest)
+        #expect(timer.nextPhase == nil)
+        timer.skipForward()
+        #expect(timer.isFinished)
+        #expect(timer.totalRemaining == 0)
+        #expect(timer.overallProgress == 1)
+    }
 }

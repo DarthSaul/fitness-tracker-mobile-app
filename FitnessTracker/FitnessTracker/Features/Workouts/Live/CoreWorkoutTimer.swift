@@ -100,6 +100,54 @@ final class CoreWorkoutTimer: Identifiable {
 
     var remaining: Int { remaining(atElapsed: elapsedSeconds) }
 
+    /// Index of the active phase, or nil once finished.
+    var currentPhaseIndex: Int? { phaseIndex(atElapsed: elapsedSeconds) }
+
+    /// The phase after the current one, or nil on the last phase.
+    var nextPhase: Phase? {
+        guard let index = currentPhaseIndex, index + 1 < phases.count else { return nil }
+        return phases[index + 1]
+    }
+
+    /// Fraction (0...1) of the current phase already elapsed; 1 once finished.
+    var phaseProgress: Double { phaseProgress(atElapsed: elapsed) }
+
+    /// Fraction (0...1) of the whole circuit already elapsed.
+    var overallProgress: Double {
+        guard totalDuration > 0 else { return 1 }
+        return min(1, elapsed / Double(totalDuration))
+    }
+
+    /// Whole seconds left in the whole circuit.
+    var totalRemaining: Int { max(0, totalDuration - elapsedSeconds) }
+
+    /// Fractional progress through the phase active at `seconds` elapsed. Takes a
+    /// `TimeInterval` so the ring can sweep smoothly between whole seconds.
+    func phaseProgress(atElapsed seconds: TimeInterval) -> Double {
+        guard let index = phaseIndex(atElapsed: Int(seconds)) else { return 1 }
+        let duration = Double(phases[index].duration)
+        let start = Double(ends[index]) - duration
+        return min(1, max(0, (seconds - start) / duration))
+    }
+
+    /// Start offset of the phase to jump to on skip-forward: the next phase, or
+    /// the end of the circuit from the last one.
+    func skipForwardTarget(fromElapsed seconds: Int) -> Int {
+        guard let index = phaseIndex(atElapsed: seconds) else { return totalDuration }
+        return ends[index]
+    }
+
+    /// Start offset to jump to on skip-back. Like a music player: more than
+    /// `restartThreshold` seconds into a phase restarts it; otherwise it goes
+    /// back to the previous phase's start.
+    func skipBackTarget(fromElapsed seconds: Int, restartThreshold: Int = 2) -> Int {
+        guard let index = phaseIndex(atElapsed: seconds) ?? (phases.isEmpty ? nil : phases.count - 1)
+        else { return 0 }
+        let start = ends[index] - phases[index].duration
+        if seconds - start > restartThreshold || index == 0 { return start }
+        return ends[index - 1] - phases[index - 1].duration
+    }
+
     // MARK: - Controls
 
     func start() {
@@ -130,6 +178,27 @@ final class CoreWorkoutTimer: Identifiable {
     }
 
     func toggle() { isRunning ? pause() : start() }
+
+    /// Jump to the next phase (or the end). Keeps running if it was running.
+    func skipForward() { seek(to: skipForwardTarget(fromElapsed: elapsedSeconds)) }
+
+    /// Restart the current phase, or go back to the previous one if it only just
+    /// began. Keeps running if it was running.
+    func skipBack() { seek(to: skipBackTarget(fromElapsed: elapsedSeconds)) }
+
+    /// Move the clock to `seconds` elapsed, preserving the running state.
+    private func seek(to seconds: Int) {
+        let clamped = Double(min(max(0, seconds), totalDuration))
+        accumulated = clamped
+        elapsed = clamped
+        guard isRunning else { return }
+        if clamped >= Double(totalDuration) {
+            startDate = nil   // already accounted for in `accumulated`
+            end()
+        } else {
+            startDate = Date()
+        }
+    }
 
     /// End early — freeze wherever we are and stop ticking. The presenter
     /// dismisses the timer on tap.

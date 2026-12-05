@@ -1,76 +1,225 @@
 import SwiftUI
 
-/// Full-screen timer for a running core workout. Steps through the
-/// `CoreWorkoutTimer` schedule — showing the current exercise during work phases
-/// and "Rest" during rest — with Pause / Resume and End early controls.
+/// Full-screen interval timer for a running circuit (work / rest phases from
+/// `CoreWorkoutTimer`).
+///
+/// Layout, top to bottom:
+/// - **Header**: interval count, time left in the whole circuit, and a strip
+///   with one segment per phase (sized by duration, colored work / rest) that
+///   fills as the circuit runs.
+/// - **Ring**: the current phase's countdown inside a ring that sweeps as the
+///   phase elapses, with the exercise name (work) or "Next: …" (rest) under it.
+/// - **Up next**: what follows the current phase, so the user can get into
+///   position during rest.
+/// - **Controls**: skip back · play/pause · skip forward, then End early.
+///
+/// Haptics mark each phase change, the last three seconds of each phase, and
+/// the finish. The screen stays awake while the timer is up.
+///
+/// This is the circuit timer only. The live workout's one-off rest timer
+/// (`RestStopwatch` / `RestTimerSheet`) is separate and unaffected.
 struct CoreTimerView: View {
     let timer: CoreWorkoutTimer
     /// Called to dismiss. `finished` is true when the circuit ran to completion
-    /// (Done), false when the user ended early — the presenter uses it to decide
+    /// (Done), false when the user ended early. The presenter uses it to decide
     /// whether to mark the saved circuit complete.
     let onClose: (_ finished: Bool) -> Void
 
+    @State private var showEndConfirm = false
+
     var body: some View {
         ZStack {
-            background.ignoresSafeArea()
+            background
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.4), value: timer.currentPhaseIndex)
 
-            VStack(spacing: 24) {
+            VStack(spacing: 28) {
                 header
-                Spacer()
-                phaseContent
-                Spacer()
+                Spacer(minLength: 0)
+                if timer.isFinished {
+                    finishedContent
+                } else {
+                    ring
+                    upNext
+                }
+                Spacer(minLength: 0)
                 controls
             }
             .padding()
         }
-        .onAppear { timer.start() }
-        // Safety net: stop ticking if the cover goes away for any reason.
-        .onDisappear { timer.pause() }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            timer.start()
+        }
+        .onDisappear {
+            // Safety net: stop ticking if the cover goes away for any reason.
+            timer.pause()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        // Phase change: a firm tap. Finish: success.
+        .sensoryFeedback(trigger: timer.currentPhaseIndex) { _, new in
+            new == nil ? .success : .impact(weight: .heavy)
+        }
+        // 3-2-1 countdown at the end of each phase, only while running.
+        .sensoryFeedback(.impact(weight: .light), trigger: timer.remaining) { _, new in
+            timer.isRunning && (1...3).contains(new)
+        }
+        .confirmationAlert(
+            "End circuit early?",
+            isPresented: $showEndConfirm,
+            message: "The circuit won't be marked complete.",
+            confirmLabel: "End",
+            confirmRole: .destructive
+        ) {
+            timer.end()
+            onClose(false)
+        }
     }
 
-    /// Subtle phase-colored wash: green while working, blue while resting.
+    // MARK: - Phase styling
+
+    private var currentKind: CoreWorkoutTimer.Phase.Kind? { timer.currentPhase?.kind }
+
+    private func tint(for kind: CoreWorkoutTimer.Phase.Kind?) -> Color {
+        switch kind {
+        case .work: .green
+        case .rest: .blue
+        case nil: .green
+        }
+    }
+
+    /// Phase-colored wash: green while working, blue while resting.
     private var background: Color {
-        guard !timer.isFinished, let phase = timer.currentPhase else {
+        guard !timer.isFinished, let kind = currentKind else {
             return Color(uiColor: .systemBackground)
         }
-        return (phase.kind == .rest ? Color.blue : Color.green).opacity(0.12)
+        return tint(for: kind).opacity(0.12)
     }
 
-    @ViewBuilder
+    // MARK: - Header
+
     private var header: some View {
-        HStack {
-            if let phase = timer.currentPhase {
-                Text("Set \(phase.setNumber) of \(timer.totalSets)")
-                    .font(.headline)
+        VStack(spacing: 10) {
+            HStack {
+                if let phase = timer.currentPhase {
+                    Text("Interval \(phase.setNumber) of \(timer.totalSets)")
+                } else {
+                    Text("\(timer.totalSets) intervals")
+                }
+                Spacer()
+                Text("\(formatTime(timer.totalRemaining)) left")
+                    .monospacedDigit()
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+
+            PhaseStrip(timer: timer)
+                .frame(height: 6)
+                .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: - Ring
+
+    private var ring: some View {
+        let phase = timer.currentPhase
+        let color = tint(for: phase?.kind)
+        return VStack(spacing: 20) {
+            ZStack {
+                Circle()
+                    .stroke(color.opacity(0.18), lineWidth: 14)
+                Circle()
+                    .trim(from: 0, to: 1 - timer.phaseProgress)
+                    .stroke(color, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.2), value: timer.phaseProgress)
+
+                VStack(spacing: 4) {
+                    Text(phase?.kind == .rest ? "REST" : "WORK")
+                        .font(.subheadline.weight(.bold))
+                        .tracking(2)
+                        .foregroundStyle(color)
+                    Text(formatTime(timer.remaining))
+                        .font(.system(size: 76, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.default, value: timer.remaining)
+                }
+            }
+            .frame(maxWidth: 280)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(phase?.kind == .rest ? "Rest" : "Work")
+            .accessibilityValue("\(timer.remaining) seconds left")
+
+            Text(ringCaption)
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+        }
+    }
+
+    /// Under the ring: the exercise during work; during rest, the exercise
+    /// coming up (or a cool-down note on the final rest).
+    private var ringCaption: String {
+        guard let phase = timer.currentPhase else { return "" }
+        if phase.kind == .work { return phase.label }
+        if let next = timer.nextPhase, next.kind == .work { return "Next: \(next.label)" }
+        return "Last rest"
+    }
+
+    // MARK: - Up next
+
+    @ViewBuilder
+    private var upNext: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.turn.down.right")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Up next")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                Text(upNextText)
+                    .font(.headline)
+                    .lineLimit(1)
             }
             Spacer()
+            if let next = timer.nextPhase {
+                Text(formatTime(next.duration))
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(tint(for: next.kind))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var upNextText: String {
+        guard let next = timer.nextPhase else { return "Finish" }
+        return next.kind == .rest ? "Rest" : next.label
+    }
+
+    // MARK: - Finished
+
+    private var finishedContent: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 88))
+                .foregroundStyle(.green)
+                .symbolEffect(.bounce, value: timer.isFinished)
+            Text("Circuit complete")
+                .font(.title.bold())
+            Text("\(timer.totalSets) intervals · \(formatTime(timer.totalDuration))")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         }
     }
 
-    @ViewBuilder
-    private var phaseContent: some View {
-        if timer.isFinished {
-            VStack(spacing: 16) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 72))
-                    .foregroundStyle(.green)
-                Text("Core complete")
-                    .font(.title.bold())
-            }
-        } else if let phase = timer.currentPhase {
-            VStack(spacing: 16) {
-                Text(phase.kind == .rest ? "Rest" : phase.label)
-                    .font(.system(size: 34, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(phase.kind == .rest ? Color.blue : Color.primary)
-                Text(formatTime(timer.remaining))
-                    .font(.system(size: 84, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-            }
-        }
-    }
+    // MARK: - Controls
 
     @ViewBuilder
     private var controls: some View {
@@ -85,33 +234,72 @@ struct CoreTimerView: View {
             .controlSize(.large)
             .tint(.green)
         } else {
-            VStack(spacing: 12) {
-                Button { timer.toggle() } label: {
-                    Label(timer.isRunning ? "Pause" : "Resume",
-                          systemImage: timer.isRunning ? "pause.fill" : "play.fill")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+            VStack(spacing: 20) {
+                HStack(spacing: 40) {
+                    transportButton("backward.end.fill", label: "Previous") { timer.skipBack() }
 
-                Button(role: .destructive) {
-                    timer.end()
-                    onClose(false)
-                } label: {
-                    Text("End early")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                    Button { timer.toggle() } label: {
+                        Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 80, height: 80)
+                            .background(Circle().fill(tint(for: currentKind)))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .accessibilityLabel(timer.isRunning ? "Pause" : "Resume")
+
+                    transportButton("forward.end.fill", label: "Skip") { timer.skipForward() }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .sensoryFeedback(.selection, trigger: timer.isRunning)
+
+                Button("End early", role: .destructive) { showEndConfirm = true }
+                    .font(.body.weight(.semibold))
             }
         }
     }
 
+    private func transportButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(.regularMaterial))
+        }
+        .accessibilityLabel(label)
+    }
+
     private func formatTime(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// One segment per phase, widths proportional to duration, work green / rest
+/// blue. Segments before the current phase are full, the current one fills as it
+/// runs, and later ones are faint: the shape of the circuit at a glance.
+private struct PhaseStrip: View {
+    let timer: CoreWorkoutTimer
+
+    var body: some View {
+        GeometryReader { geo in
+            let spacing: CGFloat = 2
+            let total = CGFloat(max(1, timer.totalDuration))
+            let usable = geo.size.width - spacing * CGFloat(max(0, timer.phases.count - 1))
+            let current = timer.currentPhaseIndex ?? timer.phases.count
+            HStack(spacing: spacing) {
+                ForEach(Array(timer.phases.enumerated()), id: \.offset) { index, phase in
+                    let color: Color = phase.kind == .rest ? .blue : .green
+                    let fill: Double = index < current ? 1 : (index == current ? timer.phaseProgress : 0)
+                    Capsule()
+                        .fill(color.opacity(0.2))
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(color)
+                                .scaleEffect(x: fill, y: 1, anchor: .leading)
+                        }
+                        .frame(width: max(2, usable * CGFloat(phase.duration) / total))
+                }
+            }
+        }
     }
 }
