@@ -43,11 +43,12 @@ struct CoreTimerView: View {
                 Spacer(minLength: 0)
                 if timer.isFinished {
                     finishedContent
+                    Spacer(minLength: 0)
                 } else {
                     ring
                     upNext
+                    startHint
                 }
-                Spacer(minLength: 0)
                 controls
             }
             .padding()
@@ -205,6 +206,24 @@ struct CoreTimerView: View {
         return next.kind == .rest ? "Rest" : next.label
     }
 
+    // MARK: - Start hint
+
+    /// "Start below when you're ready!", centered between the Up next card and
+    /// the play button. It fills the flexible gap (in place of a Spacer), and
+    /// the stack's spacing is equal on both sides, so its center is the gap's
+    /// midpoint. Nudged up half the transport row's 5pt offset so it's
+    /// equidistant from where the button is drawn. Kept in the layout once
+    /// faded, so nothing moves.
+    private var startHint: some View {
+        Text("Start below when you're ready!")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(y: -2.5)
+            .opacity(hasStarted ? 0 : 1)
+            .accessibilityHidden(hasStarted)
+    }
+
     // MARK: - Finished
 
     private var finishedContent: some View {
@@ -238,14 +257,6 @@ struct CoreTimerView: View {
             .tint(.green)
         } else {
             VStack(spacing: 20) {
-                // Kept in the layout once faded, so nothing below shifts.
-                Text("Start below when you're ready!")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
-                    .opacity(hasStarted ? 0 : 1)
-                    .accessibilityHidden(hasStarted)
-
                 HStack(spacing: 40) {
                     transportButton("backward.end.fill", label: "Previous") { timer.skipBack() }
 
@@ -256,9 +267,9 @@ struct CoreTimerView: View {
                         timer.toggle()
                     } label: {
                         Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
-                            .font(.system(size: 34, weight: .bold))
+                            .font(.system(size: 38, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 90, height: 90)
+                            .frame(width: 100, height: 100)
                             .background(Circle().fill(tint(for: currentKind)))
                             .contentTransition(.symbolEffect(.replace))
                     }
@@ -285,9 +296,9 @@ struct CoreTimerView: View {
     private func transportButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: 27, weight: .semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 62, height: 62)
+                .frame(width: 70, height: 70)
                 .background(Circle().fill(.regularMaterial))
         }
         .accessibilityLabel(label)
