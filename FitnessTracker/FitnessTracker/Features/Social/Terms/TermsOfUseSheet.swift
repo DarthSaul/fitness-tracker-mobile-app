@@ -1,4 +1,3 @@
-import SafariServices
 import SwiftUI
 
 extension View {
@@ -25,8 +24,6 @@ private struct TermsOfUseSheetModifier: ViewModifier {
 struct TermsOfUseSheet: View {
     let prompt: TermsPrompt
     @State private var showFullTerms = false
-
-    static let termsURL = APIConfig.baseURL.appending(path: "terms")
 
     var body: some View {
         VStack(spacing: 0) {
@@ -62,7 +59,7 @@ struct TermsOfUseSheet: View {
         .interactiveDismissDisabled(prompt.isAccepting)
         .task { await prompt.loadIfNeeded() }
         .sheet(isPresented: $showFullTerms) {
-            SafariView(url: Self.termsURL).ignoresSafeArea()
+            SafariView(url: LegalPage.termsOfUse.url).ignoresSafeArea()
         }
     }
 
@@ -136,15 +133,4 @@ struct TermsOfUseSheet: View {
         .padding(.top, 12)
         .padding(.bottom, 16)
     }
-}
-
-/// `/terms` in an in-app Safari view.
-private struct SafariView: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

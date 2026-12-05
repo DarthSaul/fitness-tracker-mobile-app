@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var deleteAccountError: APIError?
     @State private var social: SocialSettingsViewModel?
     @State private var confirmGoPublic = false
+    @State private var legalPage: LegalPage?
 
     private var appearance: Binding<AppAppearance> {
         Binding(
@@ -105,6 +106,11 @@ struct SettingsView: View {
 
             Section("About") {
                 LabeledContent("Version", value: AppVersion.displayString)
+                legalLink(.privacyPolicy)
+                legalLink(.termsOfUse)
+            }
+            .sheet(item: $legalPage) { page in
+                SafariView(url: page.url).ignoresSafeArea()
             }
 
             // Own section, below About, so the most dangerous action in the
@@ -161,6 +167,28 @@ struct SettingsView: View {
         } message: {
             Text(deleteAccountError?.localizedDescription ?? "")
         }
+    }
+
+    // MARK: - About
+
+    /// A row that opens one of the server's legal pages in an in-app Safari
+    /// view, the same way the Terms of Use sheet's "Read the full Terms" does.
+    private func legalLink(_ page: LegalPage) -> some View {
+        Button {
+            legalPage = page
+        } label: {
+            HStack {
+                Text(page.title)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityHint("Opens the \(page.title) in an in-app browser")
     }
 
     // MARK: - Weekly goal
