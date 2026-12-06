@@ -46,6 +46,25 @@ RELEASE_NOTES_PATH = "fastlane/metadata/en-US/release_notes.txt"
 # on whatever HEAD happens to be when `release` runs.
 BUILD_TAG_PREFIX = "build-"
 
+# altool (Xcode 26+) logs this line while cleaning up after an upload that has
+# already succeeded: it deletes its resume file, then tries to look it up.
+# Its own log still ends with "UPLOAD SUCCEEDED" and the build is processing,
+# but Fastlane 2.230's altool parser treats every `ERROR:` line as a failure,
+# so `upload_to_testflight` raises "Error uploading ipa file". `beta` detects
+# that case and finishes the distribution instead of aborting. Builds 23 and
+# 24 both hit it.
+BENIGN_ALTOOL_ERROR = "Failed to create URL for 'CDUploaderStateInfoResumeFilePath'"
+
+# True when an `upload_to_testflight` failure was caused only by the benign
+# altool line: the message is pilot's upload error, and every altool error
+# line it carries is the benign one. Any other error (or a mix) is real.
+def benign_altool_upload_failure?(message)
+  return false unless message.include?("Error uploading ipa file")
+
+  altool_errors = message.lines.map(&:strip).select { |line| line.include?("[Application Loader Error Output]:") }
+  altool_errors.any? && altool_errors.all? { |line| line.include?(BENIGN_ALTOOL_ERROR) }
+end
+
 platform :ios do
 
   # ---------------------------------------------------------------------------
@@ -161,7 +180,7 @@ platform :ios do
   #   3. Write the new build number into the Xcode project
   #   4. Archive the app (Release config, app-store export)
   #   5. Upload the .ipa to TestFlight, wait for processing, distribute to
-  #      EXTERNAL_GROUPS
+  #      EXTERNAL_GROUPS (recovering from altool's benign resume-file error)
   #   6. Commit the build-number bump locally and tag it build-N (no push —
   #      review and push manually)
   #
@@ -229,7 +248,7 @@ platform :ios do
     #
     # `skip_submission` must be false: pilot short-circuits its whole distribute
     # step when it is true, so the build would never reach EXTERNAL_GROUPS.
-    upload_to_testflight(
+    testflight_options = {
       app_identifier: BUNDLE_ID,
       changelog:      changelog,
       distribute_external: true,
@@ -237,7 +256,31 @@ platform :ios do
       skip_submission: false,
       skip_waiting_for_build_processing: false,
       wait_processing_timeout_duration: 1800,
-    )
+    }
+
+    # Recover from altool's false failure (see BENIGN_ALTOOL_ERROR below).
+    #
+    # When the upload "fails" only because of that line, the binary did reach
+    # App Store Connect, but pilot stopped before waiting for processing,
+    # setting the changelog and distributing. Re-running pilot with
+    # `distribute_only` for this exact version + build finishes those steps.
+    # It also confirms the build really arrived: pilot polls until the build
+    # appears and finishes processing, and fails at the timeout if it never
+    # does. Any other upload error is re-raised unchanged.
+    begin
+      upload_to_testflight(testflight_options)
+    rescue FastlaneCore::Interface::FastlaneError => e
+      raise unless benign_altool_upload_failure?(e.message)
+
+      UI.important("altool reported '#{BENIGN_ALTOOL_ERROR}' after a successful upload. That line is a known false failure; continuing with distribute_only for #{version} (#{next_build}).")
+      upload_to_testflight(
+        testflight_options.merge(
+          distribute_only: true,
+          app_version:     version,
+          build_number:    next_build.to_s,
+        )
+      )
+    end
 
     # 6. Commit the build-number bump locally.
     #
